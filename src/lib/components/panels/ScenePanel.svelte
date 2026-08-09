@@ -86,6 +86,7 @@
       obj.visible = !obj.visible;
       meta.visible = obj.visible;
       sceneStore.update(s => s);
+      window.dispatchEvent(new CustomEvent('perspx-request-render'));
     }
   }
 

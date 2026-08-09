@@ -28,6 +28,7 @@ export class TransformSystem {
   } | null = null;
   private sceneManager: SceneManager;
   private cameraController: CameraController;
+  public onDirty: (() => void) | null = null;
   public isShiftDown: boolean = false;
   public isCtrlDown: boolean = false;
 
@@ -195,6 +196,7 @@ export class TransformSystem {
         }
         this.sceneManager.updateSelectionBoxes();
       }
+      this.onDirty?.();
     });
 
     // Disable orbit controls while transforming

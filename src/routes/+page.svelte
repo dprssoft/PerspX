@@ -295,6 +295,7 @@
       // Use the appropriate camera from controller
       _transformSystem = new TransformSystem(_cameraController.perspCamera, canvas, _sceneManager, _cameraController);
       transformSystem = _transformSystem;
+      _transformSystem.onDirty = () => loop?.markDirty();
       inputSystem = new InputSystem(canvas, _cameraController.perspCamera, _sceneManager);
       inputSystem.setTransformSystem(_transformSystem);
       inputSystem.setCameraController(_cameraController);
@@ -307,6 +308,7 @@
       // Add lights
       const _lightManager = new LightManager(_sceneManager);
       lightManager = _lightManager;
+      _lightManager.onDirty = () => loop?.markDirty();
       await _lightManager.applyPreset('studio');
 
       // Add helpers — placed in viewportScene so shader effects never apply to them.
@@ -708,6 +710,9 @@
       loop = new RenderLoop(_renderer.instance, _renderer.scene, _cameraController.camera);
       loop.handleResize(_renderer.width, _renderer.height);
       _cameraController.onDirty = () => loop?.markDirty();
+      _cameraController.onFovChanged = (fov: number) => {
+        updateCameraStore({ fov });
+      };
       
       _renderer.setCompactMode(appModeStore.mode === 'compact');
       loop.setCompactMode(appModeStore.mode === 'compact');
@@ -732,6 +737,7 @@
 
       loop.onUpdate((_dt) => {
         // Apply Store settings
+        _cameraController.zolly = $cameraStore.zolly;
         if (_cameraController.getFOV() !== $cameraStore.fov) {
           _cameraController.setFOV($cameraStore.fov, $cameraStore.zolly);
         }
@@ -763,6 +769,7 @@
               } else {
                 // Same object. Update target so camera follows it.
                 _cameraController.target.copy(worldPos);
+                loop?.markDirty();
               }
               
               _lastFocusObjId = currentObjId;
@@ -797,6 +804,7 @@
             const obj = _sceneManager.getObject(selectedIds[0]);
             if (obj) {
               vanishingHelper.updateForBox(obj.position, new Vector3(1, 1, 1));
+              loop?.markDirty();
             }
           } else {
             vanishingHelper.clear();
@@ -823,6 +831,7 @@
         _cameraController.handleResize(_renderer.getAspect());
         if (loop) {
           loop.handleResize(_renderer.width, _renderer.height);
+          loop.markDirty();
         }
       };
       
@@ -858,6 +867,7 @@
     };
     window.addEventListener('perspx-shader-changed', onShaderChanged);
     window.addEventListener('perspx-shader-params-changed', onShaderParamsChanged);
+    window.addEventListener('perspx-request-render', () => loop?.markDirty());
 
     // Handle application mode changes
     const onModeChanged = async (e: any) => {

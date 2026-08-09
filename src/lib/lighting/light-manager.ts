@@ -50,6 +50,7 @@ export class LightManager {
   private helpers: Map<string, Object3D> = new Map();
   private showHelpers = true;
   private helperScene?: Scene;
+  public onDirty: (() => void) | null = null;
 
   setHelperScene(scene: Scene): void {
     this.helperScene = scene;
@@ -249,6 +250,7 @@ export class LightManager {
     for (const helper of this.helpers.values()) {
       helper.visible = this.showHelpers;
     }
+    this.onDirty?.();
     return this.showHelpers;
   }
 
@@ -257,6 +259,7 @@ export class LightManager {
     for (const helper of this.helpers.values()) {
       helper.visible = visible;
     }
+    this.onDirty?.();
   }
 
   updateHelpers(): void {
@@ -354,11 +357,13 @@ export class LightManager {
   updateLightColor(id: string, color: number): void {
     const light = this.sceneManager.getObject(id) as Light | undefined;
     if (light) light.color.set(color);
+    this.onDirty?.();
   }
 
   updateLightIntensity(id: string, intensity: number): void {
     const light = this.sceneManager.getObject(id) as Light | undefined;
     if (light) light.intensity = intensity;
+    this.onDirty?.();
   }
 
   setSunElevation(elevationDegrees: number): void {
@@ -374,6 +379,7 @@ export class LightManager {
       // Keep azimuth at 45 degrees (Math.PI / 4)
       light.position.setFromSphericalCoords(radius, Math.PI / 2 - elevationRad, Math.PI / 4);
       this.updateHelpers();
+      this.onDirty?.();
     }
   }
 }

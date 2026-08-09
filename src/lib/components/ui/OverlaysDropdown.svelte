@@ -69,6 +69,7 @@
     background: var(--color-surface);
     border-radius: 8px;
     width: max-content;
+    max-width: calc(100vw - 32px);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -78,7 +79,7 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px;
-    min-width: 200px;
+    min-width: min(200px, calc(100vw - 32px));
   }
   .toggle-btn {
     display: flex;

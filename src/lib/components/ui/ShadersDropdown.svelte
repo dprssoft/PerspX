@@ -85,6 +85,7 @@ import { onMount } from 'svelte';
     background: var(--color-surface);
     border-radius: 8px;
     width: max-content;
+    max-width: calc(100vw - 32px);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -94,18 +95,18 @@ import { onMount } from 'svelte';
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 6px;
-    min-width: 220px;
+    min-width: min(220px, calc(100vw - 32px));
   }
   @media (max-width: 768px) and (orientation: portrait) {
     .shader-grid {
       grid-template-columns: repeat(4, 1fr);
-      min-width: 320px;
+      min-width: min(320px, calc(100vw - 32px));
     }
   }
   @media (max-width: 950px) and (orientation: landscape) {
     .shader-grid {
-      grid-template-columns: repeat(8, 1fr);
-      min-width: 560px;
+      grid-template-columns: repeat(4, 1fr);
+      min-width: min(280px, calc(100vw - 32px));
     }
   }
   .shader-btn {
