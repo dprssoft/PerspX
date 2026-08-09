@@ -7,8 +7,9 @@ import { onMount } from 'svelte';
 
   interface Props {
     align?: 'left' | 'right' | 'center';
+    direction?: 'down' | 'up';
   }
-  let { align = 'left' }: Props = $props();
+  let { align = 'left', direction = 'down' }: Props = $props();
 
   let isOpen = $state(false);
 
@@ -53,7 +54,7 @@ import { onMount } from 'svelte';
   title="Procedural Shaders" 
   hideLabelOnMobile={true}
   isMobile={$uiStore.breakpoint === 'mobile'}
-  direction="down"
+  direction={direction}
   align={align}
   bind:isOpen={isOpen}
 >

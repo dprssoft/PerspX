@@ -49,7 +49,7 @@
   }
 </script>
 
-  {#snippet subToolbarActions()}
+  {#snippet subToolbarActions(direction: 'up' | 'down' = 'down')}
     <div class="toolbar-group">
       {#each modes as mode}
         <button
@@ -94,18 +94,18 @@
 
     <div class="toolbar-sep hide-on-mobile-dropdown"></div>
     <div class="toolbar-group">
-      <OverlaysDropdown align="right" />
-      <ShadersDropdown align="right" />
+      <OverlaysDropdown align="right" {direction} />
+      <ShadersDropdown align="right" {direction} />
     </div>
   {/snippet}
 
   {#if $uiStore.breakpoint === 'mobile'}
     <div class="sub-toolbar-mobile glass">
-      {@render subToolbarActions()}
+      {@render subToolbarActions('up')}
     </div>
   {:else}
     <div class="sub-toolbar glass">
-      {@render subToolbarActions()}
+      {@render subToolbarActions('down')}
     </div>
   {/if}
 

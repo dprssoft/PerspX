@@ -7,8 +7,9 @@
 
   interface Props {
     align?: 'left' | 'right' | 'center';
+    direction?: 'down' | 'up';
   }
-  let { align = 'left' }: Props = $props();
+  let { align = 'left', direction = 'down' }: Props = $props();
 
   const overlaysItems = [
     { id: 'edges', label: 'Edges' },
@@ -38,7 +39,7 @@
   title="Primitive Overlays" 
   hideLabelOnMobile={true}
   isMobile={$uiStore.breakpoint === 'mobile'}
-  direction="down"
+  direction={direction}
   align={align}
 >
   <div class="popover-content">
