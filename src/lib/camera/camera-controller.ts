@@ -112,8 +112,8 @@ export class CameraController {
     // Constraints
     this.minDist = options.minDistance ?? 1;
     this.maxDist = options.maxDistance ?? 200;
-    this.minPolar = options.minPolarAngle ?? 0.05;
-    this.maxPolar = options.maxPolarAngle ?? Math.PI - 0.05;
+    this.minPolar = options.minPolarAngle ?? 0.000001;
+    this.maxPolar = options.maxPolarAngle ?? Math.PI - 0.000001;
     this.orbitSpeed = options.orbitSpeed ?? 0.005;
     this.panSpeed = options.panSpeed ?? 0.01;
     this.zoomSpeed = options.zoomSpeed ?? 0.1;
