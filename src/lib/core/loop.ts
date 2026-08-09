@@ -150,35 +150,54 @@ export class RenderLoop {
       this.postProcessing.outputNode = this.combinedEffectNode;
       this.postProcessing.needsUpdate = true;
     }
+    this._needsRender = true;
   }
 
   updateShaderParams(params: Record<string, number>): void {
     if (this.activeShaderType === 'none') return;
     this.applyShaderParams(params);
+    this._needsRender = true;
     // No needsUpdate needed — uniforms update live
   }
 
   setFisheye(enabled: boolean, intensity: number): void {
+    const newVal = enabled ? intensity : 0.0;
+    if (this.fisheyeEnabled === enabled && this.fisheyeIntensityUniform.value === newVal) return;
     this.fisheyeEnabled = enabled;
-    this.fisheyeIntensityUniform.value = enabled ? intensity : 0.0; 
+    this.fisheyeIntensityUniform.value = newVal;
+    this._needsRender = true;
   }
 
   setSwirl(enabled: boolean, amount: number, radius: number): void {
+    const newAmount = enabled ? amount : 0.0;
+    if (this.swirlEnabled === enabled && this.swirlAmountUniform.value === newAmount && this.swirlRadiusUniform.value === radius) return;
     this.swirlEnabled = enabled;
-    this.swirlAmountUniform.value = enabled ? amount : 0.0;
+    this.swirlAmountUniform.value = newAmount;
     this.swirlRadiusUniform.value = radius;
+    this._needsRender = true;
   }
 
   setChromaticAberration(enabled: boolean, intensity: number): void {
+    const newVal = enabled ? intensity : 0.0;
+    if (this.caEnabled === enabled && this.caIntensityUniform.value === newVal) return;
     this.caEnabled = enabled;
-    this.caIntensityUniform.value = enabled ? intensity : 0.0;
+    this.caIntensityUniform.value = newVal;
+    this._needsRender = true;
   }
 
   setTiltShift(enabled: boolean, position: number, width: number, intensity: number): void {
+    const newVal = enabled ? intensity : 0.0;
+    if (
+      this.tiltShiftEnabled === enabled &&
+      this.tiltShiftPositionUniform.value === position &&
+      this.tiltShiftWidthUniform.value === width &&
+      this.tiltShiftIntensityUniform.value === newVal
+    ) return;
     this.tiltShiftEnabled = enabled;
     this.tiltShiftPositionUniform.value = position;
     this.tiltShiftWidthUniform.value = width;
-    this.tiltShiftIntensityUniform.value = enabled ? intensity : 0.0;
+    this.tiltShiftIntensityUniform.value = newVal;
+    this._needsRender = true;
   }
 
   onUpdate(callback: UpdateCallback): void {

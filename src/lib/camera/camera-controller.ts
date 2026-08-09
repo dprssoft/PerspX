@@ -203,6 +203,8 @@ export class CameraController {
     const offset = position.clone().sub(target);
     this.spherical.setFromVector3(offset);
     this.sphericalTarget.copy(this.spherical);
+    // Explicitly dirty — spherical == sphericalTarget so isMoving() won't catch this
+    this.onDirty?.();
   }
 
   // --- Focus / Frame Object ---
@@ -244,6 +246,7 @@ export class CameraController {
       // Also pull camera back slightly so the object isn't clipped
       this.sphericalTarget.radius = MathUtils.clamp(radius * padding * 4, this.minDist, this.maxDist);
     }
+    this.onDirty?.();
   }
 
   // --- Update (call each frame) ---
