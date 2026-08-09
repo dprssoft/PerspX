@@ -196,7 +196,7 @@
       await _renderer.init();
 
       _sceneManager = new SceneManager(_renderer.scene);
-      bindSceneManager(_sceneManager);
+      bindSceneManager(_sceneManager, () => loop?.markDirty());
       sceneManager = _sceneManager;
 
       objectManager = new ObjectManager(_sceneManager);
@@ -707,6 +707,7 @@
 
       loop = new RenderLoop(_renderer.instance, _renderer.scene, _cameraController.camera);
       loop.handleResize(_renderer.width, _renderer.height);
+      _cameraController.onDirty = () => loop?.markDirty();
       
       _renderer.setCompactMode(appModeStore.mode === 'compact');
       loop.setCompactMode(appModeStore.mode === 'compact');

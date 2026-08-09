@@ -25,6 +25,8 @@ export class SceneManager {
   private objects: Map<string, Object3D> = new Map();
   private metadata: Map<string, SceneObjectMeta> = new Map();
   private selectedIds: Set<string> = new Set();
+  /** Cached flat list of objects eligible for raycasting. Rebuilt on add/remove. */
+  private _raycastTargets: Object3D[] = [];
   private selectionBoxes: Map<string, BoxHelper> = new Map();
   private listeners: Map<SceneEventType, SceneEventCallback[]> = new Map();
   private raycaster = new Raycaster();
@@ -65,6 +67,7 @@ export class SceneManager {
     this.objects.set(id, object);
     this.metadata.set(id, meta);
     this.scene.add(object);
+    this.rebuildRaycastTargets();
 
     this.emit("object-added", { id, object, meta });
     return id;
@@ -75,6 +78,7 @@ export class SceneManager {
     if (!object) return;
 
     this.scene.remove(object);
+    this.rebuildRaycastTargets();
     this.objects.delete(id);
     this.metadata.delete(id);
 
@@ -103,6 +107,16 @@ export class SceneManager {
   clearAll(): void {
     const ids = [...this.objects.keys()];
     for (const id of ids) this.removeObject(id);
+  }
+
+  private rebuildRaycastTargets(): void {
+    this._raycastTargets = [];
+    this.scene.traverse((child) => {
+      if (child.name === '_PerspX_grid' || child.name === '_PerspX_ground') return;
+      if (child.userData.PerspXId) {
+        this._raycastTargets.push(child);
+      }
+    });
   }
 
   // --- Query ---
@@ -208,15 +222,7 @@ export class SceneManager {
   ): { id: string; object: Object3D } | null {
     this.raycaster.setFromCamera(screenPos, camera);
 
-    const targetObjects: Object3D[] = [];
-    this.scene.traverse((child) => {
-      if (child.name === '_PerspX_grid' || child.name === '_PerspX_ground') return;
-      if (child.userData.PerspXId) {
-        targetObjects.push(child);
-      }
-    });
-
-    const intersects = this.raycaster.intersectObjects(targetObjects, true);
+    const intersects = this.raycaster.intersectObjects(this._raycastTargets, true);
     if (intersects.length === 0) return null;
 
     // Walk up to find the registered parent

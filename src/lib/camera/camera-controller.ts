@@ -54,9 +54,16 @@ export class CameraController {
     }
   }
 
+  /** Called whenever the camera moves — use to notify the render loop it needs to re-render. */
+  public onDirty: (() => void) | null = null;
   private spherical = new Spherical();
   private sphericalTarget = new Spherical();
   private panOffset = new Vector3();
+
+  // Pre-allocated scratch vectors to avoid per-frame GC pressure
+  private _scratchOffset = new Vector3();
+  private _scratchNewPos = new Vector3();
+  private _scratchOrthoOffset = new Vector3();
 
   private canvas: HTMLCanvasElement;
   private isDragging = false;
@@ -242,6 +249,15 @@ export class CameraController {
   // --- Update (call each frame) ---
 
   update(): void {
+    // Check if the camera is still settling (spherical values differ from targets)
+    const isMoving =
+      Math.abs(this.sphericalTarget.phi   - this.spherical.phi)    > 0.00001 ||
+      Math.abs(this.sphericalTarget.theta - this.spherical.theta)  > 0.00001 ||
+      Math.abs(this.sphericalTarget.radius- this.spherical.radius) > 0.00001 ||
+      this.panOffset.lengthSq() > 0.000001;
+
+    if (isMoving) this.onDirty?.();
+
     // Smooth interpolation (damping)
     this.spherical.phi += (this.sphericalTarget.phi - this.spherical.phi) * this.damping;
     this.spherical.theta += (this.sphericalTarget.theta - this.spherical.theta) * this.damping;
@@ -255,21 +271,21 @@ export class CameraController {
     this.target.add(this.panOffset.multiplyScalar(this.damping));
     this.panOffset.set(0, 0, 0);
 
-    // Update camera position from spherical
-    const offset = new Vector3().setFromSpherical(this.spherical);
-    const newPos = this.target.clone().add(offset);
+    // Update camera position from spherical (reuse pre-allocated vectors — no GC)
+    this._scratchOffset.setFromSpherical(this.spherical);
+    this._scratchNewPos.copy(this.target).add(this._scratchOffset);
 
-    this.perspCamera.position.copy(newPos);
+    this.perspCamera.position.copy(this._scratchNewPos);
     this.perspCamera.lookAt(this.target);
     if (this.roll !== 0) {
       this.perspCamera.rotateZ(this.roll * MathUtils.DEG2RAD);
     }
 
     // For orthographic camera, keep the position far away (at maxDist) so it doesn't clip geometry
-    const orthoOffset = offset.clone().normalize().multiplyScalar(this.maxDist);
-    const orthoPos = this.target.clone().add(orthoOffset);
+    this._scratchOrthoOffset.copy(this._scratchOffset).normalize().multiplyScalar(this.maxDist);
+    this._scratchNewPos.copy(this.target).add(this._scratchOrthoOffset);
 
-    this.orthoCamera.position.copy(orthoPos);
+    this.orthoCamera.position.copy(this._scratchNewPos);
     this.orthoCamera.lookAt(this.target);
     if (this.roll !== 0) {
       this.orthoCamera.rotateZ(this.roll * MathUtils.DEG2RAD);
@@ -334,11 +350,13 @@ export class CameraController {
       this.sphericalTarget.phi = MathUtils.clamp(
         this.sphericalTarget.phi, this.minPolar, this.maxPolar
       );
+      this.onDirty?.();
     }
 
     if (this.isRightDragging && !this.lockPan) {
       // Pan
       this.pan(dx, dy);
+      this.onDirty?.();
     }
   };
 
@@ -355,6 +373,7 @@ export class CameraController {
     this.sphericalTarget.radius = MathUtils.clamp(
       this.sphericalTarget.radius, this.minDist, this.maxDist
     );
+    this.onDirty?.();
   };
 
   // --- Touch Support ---
@@ -384,6 +403,7 @@ export class CameraController {
       this.sphericalTarget.phi = MathUtils.clamp(
         this.sphericalTarget.phi, this.minPolar, this.maxPolar
       );
+      this.onDirty?.();
     } else if (e.touches.length === 2 && this.isPinching) {
       const dist = this.getTouchDistance(e.touches);
       const delta = this.lastPinchDist - dist;
@@ -392,6 +412,7 @@ export class CameraController {
         this.sphericalTarget.radius, this.minDist, this.maxDist
       );
       this.lastPinchDist = dist;
+      this.onDirty?.();
     }
   };
 
@@ -408,7 +429,7 @@ export class CameraController {
 
   private pan(dx: number, dy: number): void {
     const camera = this.camera;
-    camera.updateMatrixWorld(); // Ensure matrix is current
+    // updateMatrixWorld() is NOT needed here — update() runs every frame and keeps matrices current.
 
     const right = new Vector3();
     const up = new Vector3();
