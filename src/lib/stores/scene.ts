@@ -12,19 +12,20 @@ export const sceneStore = writable<SceneState>({
   selectedIds: []
 });
 
-export function bindSceneManager(manager: SceneManager) {
+export function bindSceneManager(manager: SceneManager, onDirty?: () => void) {
   // Set initial state
   sceneStore.set({
     objects: manager.getAllObjects(),
     selectedIds: manager.getSelectedIds()
   });
 
-  // Update store on any scene changes
+  // Update store on any scene changes and notify the render loop
   const updateState = () => {
     sceneStore.set({
       objects: manager.getAllObjects(),
       selectedIds: manager.getSelectedIds()
     });
+    onDirty?.();
   };
 
   manager.on('object-added', updateState);

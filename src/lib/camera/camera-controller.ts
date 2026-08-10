@@ -54,9 +54,23 @@ export class CameraController {
     }
   }
 
+  /** Called whenever the camera moves — use to notify the render loop it needs to re-render. */
+  public onDirty: (() => void) | null = null;
+  /** When set and zolly is active, scroll-wheel zoom will push FOV changes back to the store. */
+  public onFovChanged: ((fov: number) => void) | null = null;
+  private _zolly = false;
+
+  /** Keep in sync with the store so onWheel can consult it. */
+  set zolly(value: boolean) { this._zolly = value; }
+
   private spherical = new Spherical();
   private sphericalTarget = new Spherical();
   private panOffset = new Vector3();
+
+  // Pre-allocated scratch vectors to avoid per-frame GC pressure
+  private _scratchOffset = new Vector3();
+  private _scratchNewPos = new Vector3();
+  private _scratchOrthoOffset = new Vector3();
 
   private canvas: HTMLCanvasElement;
   private isDragging = false;
@@ -105,8 +119,8 @@ export class CameraController {
     // Constraints
     this.minDist = options.minDistance ?? 1;
     this.maxDist = options.maxDistance ?? 200;
-    this.minPolar = options.minPolarAngle ?? 0.05;
-    this.maxPolar = options.maxPolarAngle ?? Math.PI - 0.05;
+    this.minPolar = options.minPolarAngle ?? 0.000001;
+    this.maxPolar = options.maxPolarAngle ?? Math.PI - 0.000001;
     this.orbitSpeed = options.orbitSpeed ?? 0.005;
     this.panSpeed = options.panSpeed ?? 0.01;
     this.zoomSpeed = options.zoomSpeed ?? 0.1;
@@ -132,6 +146,7 @@ export class CameraController {
   setMode(mode: CameraMode): void {
     this.mode = mode;
     this.syncCameras();
+    this.onDirty?.();
   }
 
   toggleMode(): CameraMode {
@@ -146,30 +161,23 @@ export class CameraController {
     fov = MathUtils.clamp(fov, 1, 179);
     
     if (zolly && this.perspCamera.fov !== fov) {
-      const target = this.target;
-      const distance = this.perspCamera.position.distanceTo(target);
-      
-      // Calculate current frustum height at target plane
-      const currentHeight = 2 * distance * Math.tan(MathUtils.degToRad(this.perspCamera.fov) / 2);
+      // Use the INTENDED final radius (sphericalTarget), not perspCamera.position which is
+      // mid-damping and will be inconsistent if the user is simultaneously scrolling.
+      const currentDistance = this.sphericalTarget.radius;
+      const currentHeight = 2 * currentDistance * Math.tan(MathUtils.degToRad(this.perspCamera.fov) / 2);
       
       // Calculate new distance to maintain that height at new FOV
       const newDistance = currentHeight / (2 * Math.tan(MathUtils.degToRad(fov) / 2));
       
-      // Move camera along its look vector (from target to camera)
-      const direction = new Vector3().subVectors(this.perspCamera.position, target).normalize();
-      
-      // If camera is exactly at target (distance 0), direction is NaN. Fallback to z-axis.
-      if (direction.lengthSq() === 0) direction.set(0, 0, 1);
-      
-      this.perspCamera.position.copy(target).add(direction.multiplyScalar(newDistance));
-      
-      // Update the radius to keep the spherical consistent
+      // Only update spherical targets — let update() apply the position next frame.
+      // Do NOT directly set perspCamera.position here; that fights the damping system.
       this.spherical.radius = newDistance;
       this.sphericalTarget.radius = newDistance;
     }
 
     this.perspCamera.fov = fov;
     this.perspCamera.updateProjectionMatrix();
+    this.onDirty?.();
   }
 
   getFOV(): number {
@@ -179,7 +187,9 @@ export class CameraController {
   // --- Roll Control ---
 
   setRoll(roll: number): void {
+    if (this.roll === roll) return;
     this.roll = roll;
+    this.onDirty?.();
   }
 
   getRoll(): number {
@@ -196,6 +206,8 @@ export class CameraController {
     const offset = position.clone().sub(target);
     this.spherical.setFromVector3(offset);
     this.sphericalTarget.copy(this.spherical);
+    // Explicitly dirty — spherical == sphericalTarget so isMoving() won't catch this
+    this.onDirty?.();
   }
 
   // --- Focus / Frame Object ---
@@ -237,11 +249,21 @@ export class CameraController {
       // Also pull camera back slightly so the object isn't clipped
       this.sphericalTarget.radius = MathUtils.clamp(radius * padding * 4, this.minDist, this.maxDist);
     }
+    this.onDirty?.();
   }
 
   // --- Update (call each frame) ---
 
   update(): void {
+    // Check if the camera is still settling (spherical values differ from targets)
+    const isMoving =
+      Math.abs(this.sphericalTarget.phi   - this.spherical.phi)    > 0.00001 ||
+      Math.abs(this.sphericalTarget.theta - this.spherical.theta)  > 0.00001 ||
+      Math.abs(this.sphericalTarget.radius- this.spherical.radius) > 0.00001 ||
+      this.panOffset.lengthSq() > 0.000001;
+
+    if (isMoving) this.onDirty?.();
+
     // Smooth interpolation (damping)
     this.spherical.phi += (this.sphericalTarget.phi - this.spherical.phi) * this.damping;
     this.spherical.theta += (this.sphericalTarget.theta - this.spherical.theta) * this.damping;
@@ -255,21 +277,21 @@ export class CameraController {
     this.target.add(this.panOffset.multiplyScalar(this.damping));
     this.panOffset.set(0, 0, 0);
 
-    // Update camera position from spherical
-    const offset = new Vector3().setFromSpherical(this.spherical);
-    const newPos = this.target.clone().add(offset);
+    // Update camera position from spherical (reuse pre-allocated vectors — no GC)
+    this._scratchOffset.setFromSpherical(this.spherical);
+    this._scratchNewPos.copy(this.target).add(this._scratchOffset);
 
-    this.perspCamera.position.copy(newPos);
+    this.perspCamera.position.copy(this._scratchNewPos);
     this.perspCamera.lookAt(this.target);
     if (this.roll !== 0) {
       this.perspCamera.rotateZ(this.roll * MathUtils.DEG2RAD);
     }
 
     // For orthographic camera, keep the position far away (at maxDist) so it doesn't clip geometry
-    const orthoOffset = offset.clone().normalize().multiplyScalar(this.maxDist);
-    const orthoPos = this.target.clone().add(orthoOffset);
+    this._scratchOrthoOffset.copy(this._scratchOffset).normalize().multiplyScalar(this.maxDist);
+    this._scratchNewPos.copy(this.target).add(this._scratchOrthoOffset);
 
-    this.orthoCamera.position.copy(orthoPos);
+    this.orthoCamera.position.copy(this._scratchNewPos);
     this.orthoCamera.lookAt(this.target);
     if (this.roll !== 0) {
       this.orthoCamera.rotateZ(this.roll * MathUtils.DEG2RAD);
@@ -334,11 +356,13 @@ export class CameraController {
       this.sphericalTarget.phi = MathUtils.clamp(
         this.sphericalTarget.phi, this.minPolar, this.maxPolar
       );
+      this.onDirty?.();
     }
 
     if (this.isRightDragging && !this.lockPan) {
       // Pan
       this.pan(dx, dy);
+      this.onDirty?.();
     }
   };
 
@@ -351,10 +375,25 @@ export class CameraController {
     if (!this.enabled) return;
     e.preventDefault();
     const delta = e.deltaY > 0 ? 1 : -1;
+    const oldRadius = this.sphericalTarget.radius;
     this.sphericalTarget.radius *= 1 + delta * this.zoomSpeed;
     this.sphericalTarget.radius = MathUtils.clamp(
       this.sphericalTarget.radius, this.minDist, this.maxDist
     );
+
+    // Bidirectional zolly: if zolly mode is active, adjust FOV to keep subject apparent size constant.
+    if (this._zolly && this.onFovChanged) {
+      const newRadius = this.sphericalTarget.radius;
+      // height = 2 * r * tan(fov/2)  → maintain height, solve for new fov
+      const currentFov = this.perspCamera.fov;
+      const h = 2 * oldRadius * Math.tan(MathUtils.degToRad(currentFov) / 2);
+      const newFovRad = 2 * Math.atan(h / (2 * newRadius));
+      const newFov = MathUtils.clamp(MathUtils.radToDeg(newFovRad), 1, 179);
+      // Push the new FOV into the store (will be applied on next frame via setFOV)
+      this.onFovChanged(newFov);
+    }
+
+    this.onDirty?.();
   };
 
   // --- Touch Support ---
@@ -384,6 +423,7 @@ export class CameraController {
       this.sphericalTarget.phi = MathUtils.clamp(
         this.sphericalTarget.phi, this.minPolar, this.maxPolar
       );
+      this.onDirty?.();
     } else if (e.touches.length === 2 && this.isPinching) {
       const dist = this.getTouchDistance(e.touches);
       const delta = this.lastPinchDist - dist;
@@ -392,6 +432,7 @@ export class CameraController {
         this.sphericalTarget.radius, this.minDist, this.maxDist
       );
       this.lastPinchDist = dist;
+      this.onDirty?.();
     }
   };
 
@@ -408,7 +449,7 @@ export class CameraController {
 
   private pan(dx: number, dy: number): void {
     const camera = this.camera;
-    camera.updateMatrixWorld(); // Ensure matrix is current
+    // updateMatrixWorld() is NOT needed here — update() runs every frame and keeps matrices current.
 
     const right = new Vector3();
     const up = new Vector3();

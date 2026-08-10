@@ -12,6 +12,7 @@ export class RenderLoop {
   private lastTime = 0;
   private elapsed = 0;
   private updateCallbacks: UpdateCallback[] = [];
+  private _needsRender = true; // Start dirty so first frame always renders
 
   private postProcessing: PostProcessing;
   private scenePass: any;
@@ -111,7 +112,27 @@ export class RenderLoop {
 
   // ── Shader API ────────────────────────────────────────────────────────────
 
+  private applyShaderParams(params: Record<string, number>): void {
+    if (params.scale     !== undefined) this.shaderUniforms.scale.value     = params.scale;
+    if (params.angle     !== undefined) this.shaderUniforms.angle.value     = params.angle;
+    if (params.intensity !== undefined) this.shaderUniforms.intensity.value = params.intensity;
+    if (params.threshold !== undefined) this.shaderUniforms.threshold.value = params.threshold;
+    if (params.softness  !== undefined) this.shaderUniforms.softness.value  = params.softness;
+    if (params.steps     !== undefined) this.shaderUniforms.steps.value     = params.steps;
+    if (params.thickness !== undefined) this.shaderUniforms.thickness.value = params.thickness;
+    if (params.roughness !== undefined) this.shaderUniforms.roughness.value = params.roughness;
+    if (params.density   !== undefined) this.shaderUniforms.density.value   = params.density;
+    if (params.bleed     !== undefined) this.shaderUniforms.bleed.value     = params.bleed;
+    if (params.paper     !== undefined) this.shaderUniforms.paper.value     = params.paper;
+    if (params.position  !== undefined) this.shaderUniforms.position.value  = params.position;
+    if (params.length    !== undefined) this.shaderUniforms.length.value    = params.length;
+    if (params.size      !== undefined) this.shaderUniforms.size.value      = params.size;
+    if (params.hue1      !== undefined) this.shaderUniforms.hue1.value      = params.hue1;
+    if (params.hue2      !== undefined) this.shaderUniforms.hue2.value      = params.hue2;
+  }
+
   setShader(type: ShaderType, params: Record<string, number>): void {
+    const previousShaderType = this.activeShaderType;
     this.activeShaderType = type;
 
     if (type === 'none') {
@@ -120,76 +141,76 @@ export class RenderLoop {
       return;
     }
 
-    // Update shared uniforms from the params dict
-    if (params.scale     !== undefined) this.shaderUniforms.scale.value     = params.scale;
-    if (params.angle     !== undefined) this.shaderUniforms.angle.value     = params.angle;
-    if (params.intensity !== undefined) this.shaderUniforms.intensity.value = params.intensity;
-    if (params.threshold !== undefined) this.shaderUniforms.threshold.value = params.threshold;
-    if (params.softness  !== undefined) this.shaderUniforms.softness.value  = params.softness;
-    if (params.steps     !== undefined) this.shaderUniforms.steps.value     = params.steps;
-    if (params.thickness !== undefined) this.shaderUniforms.thickness.value = params.thickness;
-    if (params.roughness !== undefined) this.shaderUniforms.roughness.value = params.roughness;
-    if (params.density   !== undefined) this.shaderUniforms.density.value   = params.density;
-    if (params.bleed     !== undefined) this.shaderUniforms.bleed.value     = params.bleed;
-    if (params.paper     !== undefined) this.shaderUniforms.paper.value     = params.paper;
-    if (params.position  !== undefined) this.shaderUniforms.position.value  = params.position;
-    if (params.length    !== undefined) this.shaderUniforms.length.value    = params.length;
-    if (params.size      !== undefined) this.shaderUniforms.size.value      = params.size;
-    if (params.hue1      !== undefined) this.shaderUniforms.hue1.value      = params.hue1;
-    if (params.hue2      !== undefined) this.shaderUniforms.hue2.value      = params.hue2;
+    this.applyShaderParams(params);
 
-    // Rebuild the final composite effect node
-    this.combinedEffectNode = this.buildCameraEffectsNode();
-    this.postProcessing.outputNode = this.combinedEffectNode;
-    this.postProcessing.needsUpdate = true;
+    // Rebuild the TSL node graph ONLY when the shader type changed (different code path needed).
+    // When only uniform values changed, they update live — no rebuild necessary.
+    if (type !== previousShaderType) {
+      this.combinedEffectNode = this.buildCameraEffectsNode();
+      this.postProcessing.outputNode = this.combinedEffectNode;
+      this.postProcessing.needsUpdate = true;
+    }
+    this._needsRender = true;
   }
 
   updateShaderParams(params: Record<string, number>): void {
     if (this.activeShaderType === 'none') return;
-    if (params.scale     !== undefined) this.shaderUniforms.scale.value     = params.scale;
-    if (params.angle     !== undefined) this.shaderUniforms.angle.value     = params.angle;
-    if (params.intensity !== undefined) this.shaderUniforms.intensity.value = params.intensity;
-    if (params.threshold !== undefined) this.shaderUniforms.threshold.value = params.threshold;
-    if (params.softness  !== undefined) this.shaderUniforms.softness.value  = params.softness;
-    if (params.steps     !== undefined) this.shaderUniforms.steps.value     = params.steps;
-    if (params.thickness !== undefined) this.shaderUniforms.thickness.value = params.thickness;
-    if (params.roughness !== undefined) this.shaderUniforms.roughness.value = params.roughness;
-    if (params.density   !== undefined) this.shaderUniforms.density.value   = params.density;
-    if (params.bleed     !== undefined) this.shaderUniforms.bleed.value     = params.bleed;
-    if (params.paper     !== undefined) this.shaderUniforms.paper.value     = params.paper;
-    if (params.position  !== undefined) this.shaderUniforms.position.value  = params.position;
-    if (params.length    !== undefined) this.shaderUniforms.length.value    = params.length;
-    if (params.size      !== undefined) this.shaderUniforms.size.value      = params.size;
-    if (params.hue1      !== undefined) this.shaderUniforms.hue1.value      = params.hue1;
-    if (params.hue2      !== undefined) this.shaderUniforms.hue2.value      = params.hue2;
+    this.applyShaderParams(params);
+    this._needsRender = true;
     // No needsUpdate needed — uniforms update live
   }
 
   setFisheye(enabled: boolean, intensity: number): void {
+    const newVal = enabled ? intensity : 0.0;
+    if (this.fisheyeEnabled === enabled && this.fisheyeIntensityUniform.value === newVal) return;
     this.fisheyeEnabled = enabled;
-    this.fisheyeIntensityUniform.value = enabled ? intensity : 0.0; 
+    this.fisheyeIntensityUniform.value = newVal;
+    this._needsRender = true;
   }
 
   setSwirl(enabled: boolean, amount: number, radius: number): void {
+    const newAmount = enabled ? amount : 0.0;
+    if (this.swirlEnabled === enabled && this.swirlAmountUniform.value === newAmount && this.swirlRadiusUniform.value === radius) return;
     this.swirlEnabled = enabled;
-    this.swirlAmountUniform.value = enabled ? amount : 0.0;
+    this.swirlAmountUniform.value = newAmount;
     this.swirlRadiusUniform.value = radius;
+    this._needsRender = true;
   }
 
   setChromaticAberration(enabled: boolean, intensity: number): void {
+    const newVal = enabled ? intensity : 0.0;
+    if (this.caEnabled === enabled && this.caIntensityUniform.value === newVal) return;
     this.caEnabled = enabled;
-    this.caIntensityUniform.value = enabled ? intensity : 0.0;
+    this.caIntensityUniform.value = newVal;
+    this._needsRender = true;
   }
 
   setTiltShift(enabled: boolean, position: number, width: number, intensity: number): void {
+    const newVal = enabled ? intensity : 0.0;
+    if (
+      this.tiltShiftEnabled === enabled &&
+      this.tiltShiftPositionUniform.value === position &&
+      this.tiltShiftWidthUniform.value === width &&
+      this.tiltShiftIntensityUniform.value === newVal
+    ) return;
     this.tiltShiftEnabled = enabled;
     this.tiltShiftPositionUniform.value = position;
     this.tiltShiftWidthUniform.value = width;
-    this.tiltShiftIntensityUniform.value = enabled ? intensity : 0.0;
+    this.tiltShiftIntensityUniform.value = newVal;
+    this._needsRender = true;
   }
 
   onUpdate(callback: UpdateCallback): void {
     this.updateCallbacks.push(callback);
+  }
+
+  /**
+   * Call this whenever the scene changes (camera moved, object added/removed,
+   * selection changed, shader param updated, etc.) to trigger a re-render.
+   * The render loop will render exactly one frame and then go idle again.
+   */
+  markDirty(): void {
+    this._needsRender = true;
   }
 
   start(): void {
@@ -212,14 +233,20 @@ export class RenderLoop {
     this.lastTime = now;
     this.elapsed += delta;
 
-    // Advance time uniform for animated shaders (noise grain)
-    this.shaderUniforms.time.value = this.elapsed;
+    // Always advance time so animated shaders (noise grain) run when active
+    if (this.activeShaderType !== 'none') {
+      this.shaderUniforms.time.value = this.elapsed;
+      this._needsRender = true; // Animated shaders always need a frame
+    }
 
     for (const cb of this.updateCallbacks) {
       cb(delta, this.elapsed);
     }
 
-    this.renderOnce();
+    if (this._needsRender) {
+      this._needsRender = false;
+      this.renderOnce();
+    }
   };
 
   public renderOnce(): void {

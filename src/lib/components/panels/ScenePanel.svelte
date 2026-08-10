@@ -67,6 +67,8 @@
 
   function focusObject(id: string) {
     if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
+    const meta = sceneManager?.getMeta(id);
+    if (meta?.visible === false) return;
     // Single-select + set anchor
     sceneManager?.select(id, false);
     anchorId = id;
@@ -82,10 +84,14 @@
     e.stopPropagation();
     const obj = sceneManager?.getObject(id);
     const meta = sceneManager?.getMeta(id);
-    if (obj && meta) {
-      obj.visible = !obj.visible;
-      meta.visible = obj.visible;
+    if (obj && meta && sceneManager) {
+      sceneManager.setVisibility(id, !meta.visible);
+      // Deselect the object if it just became hidden
+      if (!meta.visible && sceneManager.isSelected(id)) {
+        sceneManager.deselect(id);
+      }
       sceneStore.update(s => s);
+      window.dispatchEvent(new CustomEvent('perspx-request-render'));
     }
   }
 

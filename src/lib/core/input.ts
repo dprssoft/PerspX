@@ -204,6 +204,12 @@ export class InputSystem {
       checkObj(obj as Object3D);
     }
 
+    // Filter out hidden objects
+    for (const id of [...hitIds]) {
+      const meta = this.sceneManager.getMeta(id);
+      if (meta && meta.visible === false) hitIds.delete(id);
+    }
+
     if (hitIds.size > 0) {
       this.sceneManager.selectMultiple(Array.from(hitIds), additive);
     } else if (!additive) {

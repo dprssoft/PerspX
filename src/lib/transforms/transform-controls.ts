@@ -28,6 +28,7 @@ export class TransformSystem {
   } | null = null;
   private sceneManager: SceneManager;
   private cameraController: CameraController;
+  public onDirty: (() => void) | null = null;
   public isShiftDown: boolean = false;
   public isCtrlDown: boolean = false;
 
@@ -195,6 +196,7 @@ export class TransformSystem {
         }
         this.sceneManager.updateSelectionBoxes();
       }
+      this.onDirty?.();
     });
 
     // Disable orbit controls while transforming
@@ -283,7 +285,7 @@ export class TransformSystem {
   attachToObject(id: string): void {
     const obj = this.sceneManager.getObject(id);
     const meta = this.sceneManager.getMeta(id);
-    if (!obj || !meta || meta.locked) return;
+    if (!obj || !meta || meta.locked || meta.visible === false) return;
 
     this.activeObjectIds = [id];
 
@@ -304,7 +306,7 @@ export class TransformSystem {
   attachToMultiple(ids: string[]): void {
     const validIds = ids.filter(id => {
       const meta = this.sceneManager.getMeta(id);
-      return meta && !meta.locked;
+      return meta && !meta.locked && meta.visible !== false;
     });
 
     if (validIds.length === 0) {
@@ -462,7 +464,7 @@ export class TransformSystem {
     if (matchShortcut(e, 'select_all')) {
       e.preventDefault();
       const allIds = this.sceneManager.getAllObjects()
-        .filter(o => !o.meta.locked)
+        .filter(o => !o.meta.locked && o.meta.visible !== false)
         .map(o => o.id);
       this.sceneManager.selectMultiple(allIds, false);
     } else if (matchShortcut(e, 'mode_translate')) {

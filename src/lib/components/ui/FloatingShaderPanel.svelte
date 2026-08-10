@@ -33,8 +33,13 @@
       hasDragged = true;
     }
     if (hasDragged) {
-      translateX = initialTx + dx;
-      translateY = initialTy + dy;
+      const el = (e.currentTarget as HTMLElement)?.closest('.floating-shader-panel') as HTMLElement | null;
+      const panelW = el?.offsetWidth ?? 240;
+      const panelH = el?.offsetHeight ?? 120;
+      const maxX = window.innerWidth - panelW - 8;
+      const maxY = window.innerHeight - panelH - 8;
+      translateX = Math.max(-window.innerWidth + panelW + 8, Math.min(initialTx + dx, maxX));
+      translateY = Math.max(-(window.innerHeight - panelH - 8), Math.min(initialTy + dy, maxY));
     }
   }
 
@@ -169,11 +174,11 @@
 
 <style>
   .floating-shader-panel {
-    position: absolute;
+    position: fixed;
     top: 60px;
     right: 20px;
-    width: 240px;
-    max-height: calc(100svh - 150px);
+    width: min(240px, calc(100vw - 28px));
+    max-height: calc(100svh - 80px);
     background: var(--color-surface);
     backdrop-filter: blur(var(--backdrop-blur));
     -webkit-backdrop-filter: blur(var(--backdrop-blur));
@@ -190,7 +195,7 @@
   .floating-shader-panel.mobile {
     top: 80px;
     right: 8px;
-    width: 210px;
+    width: min(210px, calc(100vw - 16px));
   }
   
   .floating-shader-panel.collapsed {
