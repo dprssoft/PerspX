@@ -665,7 +665,7 @@
           e.preventDefault();
           const selectedIds = _sceneManager.getSelectedIds();
           if (selectedIds.length > 0) {
-            const gid = _sceneManager.createGroup('New Group');
+            const gid = _sceneManager.createGroup('New Group', selectedIds[0]);
             if (gid) {
               for (const sid of selectedIds) {
                 _sceneManager.moveToGroup(sid, gid);

@@ -6,12 +6,14 @@ export interface SceneState {
   objects: Array<{ id: string; object: Object3D; meta: SceneObjectMeta }>;
   selectedIds: string[];
   groups: SceneGroup[];
+  rootOrder: string[];
 }
 
 export const sceneStore = writable<SceneState>({
   objects: [],
   selectedIds: [],
-  groups: []
+  groups: [],
+  rootOrder: []
 });
 
 export function bindSceneManager(manager: SceneManager, onDirty?: () => void) {
@@ -19,7 +21,8 @@ export function bindSceneManager(manager: SceneManager, onDirty?: () => void) {
   sceneStore.set({
     objects: manager.getAllObjects(),
     selectedIds: manager.getSelectedIds(),
-    groups: manager.getGroups()
+    groups: manager.getGroups(),
+    rootOrder: manager.getRootOrder()
   });
 
   // Update store on any scene changes and notify the render loop
@@ -27,7 +30,8 @@ export function bindSceneManager(manager: SceneManager, onDirty?: () => void) {
     sceneStore.set({
       objects: manager.getAllObjects(),
       selectedIds: manager.getSelectedIds(),
-      groups: manager.getGroups()
+      groups: manager.getGroups(),
+      rootOrder: manager.getRootOrder()
     });
     onDirty?.();
   };

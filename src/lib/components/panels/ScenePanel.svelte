@@ -125,6 +125,7 @@
   }
 
   let dragOverGroupId = $state<string | null>(null);
+  let dragOverGroupPosition = $state<'top' | 'middle' | 'bottom' | null>(null);
   let dragOverRoot = $state(false);
   let dragOverItemId = $state<string | null>(null);
   let dragOverItemPosition = $state<'top' | 'bottom' | null>(null);
@@ -134,21 +135,41 @@
     e.stopPropagation();
     dragOverGroupId = groupId;
     dragOverRoot = false;
+    
+    const target = e.currentTarget as HTMLElement;
+    const rect = target.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    
+    if (y < rect.height * 0.25) dragOverGroupPosition = 'top';
+    else if (y > rect.height * 0.75) dragOverGroupPosition = 'bottom';
+    else dragOverGroupPosition = 'middle';
   }
 
   function onDragLeaveGroup(e: DragEvent, groupId: string) {
     if (dragOverGroupId === groupId) {
       dragOverGroupId = null;
+      dragOverGroupPosition = null;
     }
   }
 
   function onDropToGroup(e: DragEvent, groupId: string) {
     e.preventDefault();
     e.stopPropagation();
+    const position = dragOverGroupPosition;
     dragOverGroupId = null;
+    dragOverGroupPosition = null;
+    
     const objectId = e.dataTransfer?.getData('text/plain');
-    if (objectId) {
-      sceneManager?.moveToGroup(objectId, groupId);
+    const isGroup = e.dataTransfer?.getData('application/x-group') === 'true';
+
+    if (objectId && objectId !== groupId) {
+      if (position === 'middle' && !isGroup) {
+        sceneManager?.moveToGroup(objectId, groupId);
+      } else if (position === 'top') {
+        sceneManager?.moveRootItemBefore(objectId, groupId);
+      } else if (position === 'bottom') {
+        sceneManager?.moveRootItemAfter(objectId, groupId);
+      }
       window.dispatchEvent(new CustomEvent('perspx-history-commit'));
     }
   }
@@ -181,7 +202,6 @@
     dragOverGroupId = null;
     dragOverItemId = id;
     
-    // Calculate if we're in top half or bottom half
     const target = e.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
     const y = e.clientY - rect.top;
@@ -204,11 +224,14 @@
     dragOverItemPosition = null;
 
     const objectId = e.dataTransfer?.getData('text/plain');
+    const isGroup = e.dataTransfer?.getData('application/x-group') === 'true';
     if (objectId && objectId !== targetId) {
-      if (position === 'top') {
-        sceneManager?.moveObjectBefore(objectId, targetId);
+      if (isGroup) {
+         if (position === 'top') sceneManager?.moveRootItemBefore(objectId, targetId);
+         else sceneManager?.moveRootItemAfter(objectId, targetId);
       } else {
-        sceneManager?.moveObjectAfter(objectId, targetId);
+         if (position === 'top') sceneManager?.moveObjectBefore(objectId, targetId);
+         else sceneManager?.moveObjectAfter(objectId, targetId);
       }
       window.dispatchEvent(new CustomEvent('perspx-history-commit'));
     }
@@ -292,7 +315,7 @@
       case 'new_group': {
         const selectedIds = [...$sceneStore.selectedIds];
         if (selectedIds.length > 0) {
-          const gid = sceneManager?.createGroup('New Group');
+          const gid = sceneManager?.createGroup('New Group', selectedIds[0]);
           if (gid) {
             for (const sid of selectedIds) {
               sceneManager?.moveToGroup(sid, gid);
@@ -387,47 +410,55 @@
     ondragleave={onDragLeaveRoot}
     ondrop={onDropToRoot}
   >
-    {#if $sceneStore.groups}
-      {#each $sceneStore.groups as group (group.id)}
-        <div class="group-container">
-          <div 
-            class="group-header"
-            class:drag-over={dragOverGroupId === group.id}
-            onclick={() => toggleGroupSelection(group.id)}
-            ondragover={(e) => onDragOverGroup(e, group.id)}
-            ondragleave={(e) => onDragLeaveGroup(e, group.id)}
-            ondrop={(e) => onDropToGroup(e, group.id)}
-          >
-            <button class="collapse-btn" onclick={(e) => { e.stopPropagation(); sceneManager?.setGroupCollapsed(group.id, !group.collapsed); }}>
-               <span style="display:inline-block; transition: transform 0.2s;" style:transform={group.collapsed ? 'rotate(-90deg)' : 'rotate(0deg)'}>▼</span>
-            </button>
-            <span class="scene-name">{group.name}</span>
-            <button class="vis-btn" onclick={(e) => { e.stopPropagation(); sceneManager?.setGroupVisible(group.id, !group.visible); window.dispatchEvent(new CustomEvent('perspx-request-render')); }}>
-              {#if group.visible !== false}
-                {@html visibleSvg}
-              {:else}
-                {@html invisibleSvg}
-              {/if}
-            </button>
-            <button class="vis-btn" onclick={(e) => { e.stopPropagation(); sceneManager?.deleteGroup(group.id); window.dispatchEvent(new CustomEvent('perspx-history-commit')); }}>
-              {@html trashSvg}
-            </button>
-          </div>
-
-          {#if !group.collapsed}
-            <div class="group-members">
-              {#each $sceneStore.objects.filter(o => o.meta.groupId === group.id) as { id, meta } (id)}
-                {@render sceneItem(id, meta, true)}
-              {/each}
+    {#if $sceneStore.rootOrder}
+      {#each $sceneStore.rootOrder as rootId (rootId)}
+        {@const group = $sceneStore.groups.find(g => g.id === rootId)}
+        {#if group}
+          <div class="group-container">
+            <div 
+              class="group-header"
+              class:drag-over-top={dragOverGroupId === group.id && dragOverGroupPosition === 'top'}
+              class:drag-over-bottom={dragOverGroupId === group.id && dragOverGroupPosition === 'bottom'}
+              class:drag-over-middle={dragOverGroupId === group.id && dragOverGroupPosition === 'middle'}
+              draggable="true"
+              onclick={() => toggleGroupSelection(group.id)}
+              ondragstart={(e) => { e.dataTransfer?.setData('text/plain', group.id); e.dataTransfer?.setData('application/x-group', 'true'); }}
+              ondragover={(e) => onDragOverGroup(e, group.id)}
+              ondragleave={(e) => onDragLeaveGroup(e, group.id)}
+              ondrop={(e) => onDropToGroup(e, group.id)}
+            >
+              <button class="collapse-btn" onclick={(e) => { e.stopPropagation(); sceneManager?.setGroupCollapsed(group.id, !group.collapsed); }}>
+                 <span style="display:inline-block; transition: transform 0.2s;" style:transform={group.collapsed ? 'rotate(-90deg)' : 'rotate(0deg)'}>▼</span>
+              </button>
+              <span class="scene-name">{group.name}</span>
+              <button class="vis-btn" onclick={(e) => { e.stopPropagation(); sceneManager?.setGroupVisible(group.id, !group.visible); window.dispatchEvent(new CustomEvent('perspx-request-render')); }}>
+                {#if group.visible !== false}
+                  {@html visibleSvg}
+                {:else}
+                  {@html invisibleSvg}
+                {/if}
+              </button>
+              <button class="vis-btn" onclick={(e) => { e.stopPropagation(); sceneManager?.deleteGroup(group.id); window.dispatchEvent(new CustomEvent('perspx-history-commit')); }}>
+                {@html trashSvg}
+              </button>
             </div>
+
+            {#if !group.collapsed}
+              <div class="group-members">
+                {#each $sceneStore.objects.filter(o => o.meta.groupId === group.id) as { id, meta } (id)}
+                  {@render sceneItem(id, meta, true)}
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {:else}
+          {@const obj = $sceneStore.objects.find(o => o.id === rootId)}
+          {#if obj}
+            {@render sceneItem(obj.id, obj.meta, false)}
           {/if}
-        </div>
+        {/if}
       {/each}
     {/if}
-
-    {#each $sceneStore.objects.filter(o => !o.meta.groupId) as { id, meta } (id)}
-      {@render sceneItem(id, meta, false)}
-    {/each}
 
     {#if $sceneStore.objects.length === 0}
       <p class="empty-hint">No objects in scene.<br>Add one from the Library.</p>
@@ -537,10 +568,20 @@
     color: var(--color-text);
   }
 
-  .group-header.drag-over {
+  .group-header.drag-over-middle {
     background: rgba(255, 255, 255, 0.15);
     border: 1px dashed var(--color-accent);
     margin: -1px; /* offset border to prevent layout shift */
+  }
+
+  .group-header.drag-over-top {
+    border-top: 2px solid var(--color-accent);
+    margin-top: -2px;
+  }
+
+  .group-header.drag-over-bottom {
+    border-bottom: 2px solid var(--color-accent);
+    margin-bottom: -2px;
   }
 
   .scene-list.drag-over-root {

@@ -35,6 +35,7 @@ export class SceneManager {
   private objects: Map<string, Object3D> = new Map();
   private metadata: Map<string, SceneObjectMeta> = new Map();
   private objectIds: string[] = [];
+  private rootOrder: string[] = [];
   private groups: Map<string, SceneGroup> = new Map();
   private selectedIds: Set<string> = new Set();
   /** Cached flat list of objects eligible for raycasting. Rebuilt on add/remove. */
@@ -80,6 +81,9 @@ export class SceneManager {
     this.metadata.set(id, meta);
     this.scene.add(object);
     this.objectIds.push(id);
+    if (!meta.groupId) {
+      this.rootOrder.push(id);
+    }
     this.rebuildRaycastTargets();
 
     this.emit("object-added", { id, object, meta });
@@ -96,6 +100,9 @@ export class SceneManager {
     
     const index = this.objectIds.indexOf(id);
     if (index !== -1) this.objectIds.splice(index, 1);
+
+    const rootIdx = this.rootOrder.indexOf(id);
+    if (rootIdx !== -1) this.rootOrder.splice(rootIdx, 1);
 
     this.rebuildRaycastTargets();
 
@@ -236,7 +243,7 @@ export class SceneManager {
 
   // --- Groups ---
 
-  createGroup(name: string): string {
+  createGroup(name: string, insertAtId?: string): string {
     const id = generateId();
     this.groups.set(id, {
       id,
@@ -245,12 +252,28 @@ export class SceneManager {
       visible: true,
       createdAt: Date.now()
     });
+    
+    if (insertAtId) {
+      let idx = this.rootOrder.indexOf(insertAtId);
+      if (idx === -1) {
+        const meta = this.metadata.get(insertAtId);
+        if (meta && meta.groupId) idx = this.rootOrder.indexOf(meta.groupId);
+      }
+      if (idx !== -1) this.rootOrder.splice(idx, 0, id);
+      else this.rootOrder.push(id);
+    } else {
+      this.rootOrder.push(id);
+    }
+    
     this.emit("group-changed", { type: "create", id });
     return id;
   }
 
   restoreGroup(group: SceneGroup): void {
     this.groups.set(group.id, { ...group });
+    if (!this.rootOrder.includes(group.id)) {
+      this.rootOrder.push(group.id);
+    }
     this.emit("group-changed", { type: "create", id: group.id });
   }
 
@@ -264,6 +287,9 @@ export class SceneManager {
     }
     
     this.groups.delete(id);
+    const rootIdx = this.rootOrder.indexOf(id);
+    if (rootIdx !== -1) this.rootOrder.splice(rootIdx, 1);
+    
     this.rebuildRaycastTargets();
     this.emit("group-changed", { type: "delete", id });
   }
@@ -273,21 +299,21 @@ export class SceneManager {
     if (!group) return;
     const trimmed = name.trim();
     if (!trimmed || trimmed === group.name) return;
-    group.name = trimmed;
+    this.groups.set(id, { ...group, name: trimmed });
     this.emit("group-changed", { type: "rename", id });
   }
 
   setGroupCollapsed(id: string, collapsed: boolean): void {
     const group = this.groups.get(id);
     if (!group) return;
-    group.collapsed = collapsed;
+    this.groups.set(id, { ...group, collapsed });
     this.emit("group-changed", { type: "collapse", id });
   }
 
   setGroupVisible(id: string, visible: boolean): void {
     const group = this.groups.get(id);
     if (!group) return;
-    group.visible = visible;
+    this.groups.set(id, { ...group, visible });
     
     // Deselect members if becoming hidden
     if (!visible) {
@@ -313,9 +339,65 @@ export class SceneManager {
     if (!meta) return;
     if (groupId !== undefined && !this.groups.has(groupId)) return;
     if (meta.groupId === groupId) return;
+    
+    const oldGroupId = meta.groupId;
     meta.groupId = groupId;
+    
+    if (oldGroupId === undefined && groupId !== undefined) {
+      const idx = this.rootOrder.indexOf(objectId);
+      if (idx !== -1) this.rootOrder.splice(idx, 1);
+    } else if (oldGroupId !== undefined && groupId === undefined) {
+      this.rootOrder.push(objectId);
+    }
+    
     this.rebuildRaycastTargets();
     this.emit("group-changed", { type: "move", objectId, groupId });
+  }
+
+  getRootOrder(): string[] {
+    return [...this.rootOrder];
+  }
+
+  setRootOrder(order: string[]): void {
+    this.rootOrder = [...order];
+  }
+
+  private prepareRootMove(itemId: string) {
+    if (this.groups.has(itemId)) {
+      const idx = this.rootOrder.indexOf(itemId);
+      if (idx !== -1) this.rootOrder.splice(idx, 1);
+    } else {
+      const meta = this.metadata.get(itemId);
+      if (meta && meta.groupId) {
+        this.moveToGroup(itemId, undefined);
+        this.rootOrder.pop();
+      } else {
+        const idx = this.rootOrder.indexOf(itemId);
+        if (idx !== -1) this.rootOrder.splice(idx, 1);
+      }
+    }
+  }
+
+  moveRootItemBefore(itemId: string, targetId: string): void {
+    if (itemId === targetId) return;
+    this.prepareRootMove(itemId);
+    
+    const targetIndex = this.rootOrder.indexOf(targetId);
+    if (targetIndex !== -1) this.rootOrder.splice(targetIndex, 0, itemId);
+    else this.rootOrder.push(itemId);
+    
+    this.emit('group-changed', { type: "reorder" });
+  }
+
+  moveRootItemAfter(itemId: string, targetId: string): void {
+    if (itemId === targetId) return;
+    this.prepareRootMove(itemId);
+    
+    const targetIndex = this.rootOrder.indexOf(targetId);
+    if (targetIndex !== -1) this.rootOrder.splice(targetIndex + 1, 0, itemId);
+    else this.rootOrder.push(itemId);
+    
+    this.emit('group-changed', { type: "reorder" });
   }
 
   getGroups(): SceneGroup[] {
