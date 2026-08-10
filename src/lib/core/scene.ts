@@ -114,9 +114,23 @@ export class SceneManager {
     this.scene.traverse((child) => {
       if (child.name === '_PerspX_grid' || child.name === '_PerspX_ground') return;
       if (child.userData.PerspXId) {
-        this._raycastTargets.push(child);
+        const meta = this.metadata.get(child.userData.PerspXId);
+        // Only include visible objects
+        if (!meta || meta.visible !== false) {
+          this._raycastTargets.push(child);
+        }
       }
     });
+  }
+
+  setVisibility(id: string, visible: boolean): void {
+    const obj = this.objects.get(id);
+    const meta = this.metadata.get(id);
+    if (!obj || !meta) return;
+    obj.visible = visible;
+    meta.visible = visible;
+    this.rebuildRaycastTargets();   // keep raycasts in sync
+    this.emit('object-updated', { id, meta });
   }
 
   // --- Query ---
@@ -155,6 +169,8 @@ export class SceneManager {
   // --- Selection ---
 
   select(id: string, additive = false): void {
+    const meta = this.metadata.get(id);
+    if (meta && meta.visible === false) return;
     if (!additive) {
       this.selectedIds.clear();
       this.selectedIds.add(id);
@@ -170,6 +186,10 @@ export class SceneManager {
   }
 
   selectMultiple(ids: string[], additive = false): void {
+    ids = ids.filter(id => {
+      const meta = this.metadata.get(id);
+      return !meta || meta.visible !== false;
+    });
     if (!additive) {
       this.selectedIds.clear();
       for (const id of ids) {
