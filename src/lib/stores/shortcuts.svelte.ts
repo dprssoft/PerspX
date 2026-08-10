@@ -34,6 +34,7 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'cancel', label: 'Deselect All / Detach', group: 'Selection & Objects', defaultBindings: [{ code: 'Escape' }] },
   { id: 'delete', label: 'Delete', group: 'Selection & Objects', defaultBindings: [{ code: 'Delete' }, { code: 'Backspace' }] },
   { id: 'rename', label: 'Rename', group: 'Selection & Objects', defaultBindings: [{ code: 'F2' }] },
+  { id: 'group_selected', label: 'Group Selected', group: 'Selection & Objects', defaultBindings: [{ code: 'KeyG', ctrl: true }] },
 
   // Transform Modes
   { id: 'mode_translate', label: 'Move (Translate)', group: 'Transform Modes', defaultBindings: [{ code: 'KeyG' }, { code: 'KeyT' }] },

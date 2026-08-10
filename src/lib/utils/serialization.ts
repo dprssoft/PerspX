@@ -1,4 +1,4 @@
-import type { SceneManager, SceneObjectMeta } from '$lib/core/scene';
+import type { SceneManager, SceneObjectMeta, SceneGroup } from '$lib/core/scene';
 import type { ObjectManager } from '$lib/objects/object-manager';
 import type { LightManager } from '$lib/lighting/light-manager';
 import type { CameraState } from '$lib/stores/camera';
@@ -22,6 +22,7 @@ export interface SnapshotObject {
 export interface SceneSnapshot {
   objects: SnapshotObject[];
   selectedIds: string[];
+  groups?: SceneGroup[];
   camera?: CameraState;
   cameraPosition?: [number, number, number];
   cameraTarget?: [number, number, number];
@@ -59,6 +60,7 @@ export function serializeScene(sceneManager: SceneManager, cameraState?: CameraS
   return { 
     objects,
     selectedIds: sceneManager.getSelectedIds(),
+    groups: sceneManager.getGroups(),
     camera: cameraState,
     cameraPosition,
     cameraTarget,
@@ -82,6 +84,17 @@ export function applySceneSnapshot(
 
   const snapshotIds = new Set(snapshot.objects.map(o => o.meta.id));
   const existingObjects = sceneManager.getAllObjects();
+
+  // 0. Restore groups
+  const existingGroups = sceneManager.getGroups();
+  for (const group of existingGroups) {
+    sceneManager.deleteGroup(group.id);
+  }
+  if (snapshot.groups) {
+    for (const group of snapshot.groups) {
+      sceneManager.restoreGroup(group);
+    }
+  }
 
   // 1. Remove objects that are not in the snapshot
   for (const { id } of existingObjects) {
