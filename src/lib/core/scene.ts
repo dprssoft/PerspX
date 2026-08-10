@@ -10,13 +10,23 @@ export interface SceneObjectMeta {
   locked: boolean;
   visible: boolean;
   createdAt: number;
+  groupId?: string;
+}
+
+export interface SceneGroup {
+  id: string;
+  name: string;
+  collapsed: boolean;
+  visible: boolean;
+  createdAt: number;
 }
 
 export type SceneEventType =
   | "object-added"
   | "object-removed"
   | "selection-changed"
-  | "object-updated";
+  | "object-updated"
+  | "group-changed";
 
 export type SceneEventCallback = (data: any) => void;
 
@@ -24,6 +34,8 @@ export class SceneManager {
   public readonly scene: Scene;
   private objects: Map<string, Object3D> = new Map();
   private metadata: Map<string, SceneObjectMeta> = new Map();
+  private objectIds: string[] = [];
+  private groups: Map<string, SceneGroup> = new Map();
   private selectedIds: Set<string> = new Set();
   /** Cached flat list of objects eligible for raycasting. Rebuilt on add/remove. */
   private _raycastTargets: Object3D[] = [];
@@ -67,6 +79,7 @@ export class SceneManager {
     this.objects.set(id, object);
     this.metadata.set(id, meta);
     this.scene.add(object);
+    this.objectIds.push(id);
     this.rebuildRaycastTargets();
 
     this.emit("object-added", { id, object, meta });
@@ -78,9 +91,13 @@ export class SceneManager {
     if (!object) return;
 
     this.scene.remove(object);
-    this.rebuildRaycastTargets();
     this.objects.delete(id);
     this.metadata.delete(id);
+    
+    const index = this.objectIds.indexOf(id);
+    if (index !== -1) this.objectIds.splice(index, 1);
+
+    this.rebuildRaycastTargets();
 
     const wasSelected = this.selectedIds.has(id);
     if (wasSelected) {
@@ -115,12 +132,20 @@ export class SceneManager {
       if (child.name === '_PerspX_grid' || child.name === '_PerspX_ground') return;
       if (child.userData.PerspXId) {
         const meta = this.metadata.get(child.userData.PerspXId);
-        // Only include visible objects
-        if (!meta || meta.visible !== false) {
+        if (meta && this.isEffectivelyVisible(meta)) {
           this._raycastTargets.push(child);
         }
       }
     });
+  }
+
+  private isEffectivelyVisible(meta: SceneObjectMeta): boolean {
+    if (meta.visible === false) return false;
+    if (meta.groupId) {
+      const group = this.groups.get(meta.groupId);
+      if (group && group.visible === false) return false;
+    }
+    return true;
   }
 
   setVisibility(id: string, visible: boolean): void {
@@ -153,11 +178,54 @@ export class SceneManager {
       object: Object3D;
       meta: SceneObjectMeta;
     }> = [];
-    for (const [id, object] of this.objects) {
-      const meta = this.metadata.get(id)!;
-      result.push({ id, object, meta });
+    for (const id of this.objectIds) {
+      const object = this.objects.get(id);
+      const meta = this.metadata.get(id);
+      if (object && meta) {
+        result.push({ id, object, meta });
+      }
     }
     return result;
+  }
+
+  // --- Reordering ---
+
+  moveObjectBefore(objectId: string, targetId: string): void {
+    if (objectId === targetId) return;
+    const targetMeta = this.metadata.get(targetId);
+    if (!targetMeta) return;
+
+    const currentIndex = this.objectIds.indexOf(objectId);
+    if (currentIndex !== -1) this.objectIds.splice(currentIndex, 1);
+
+    const targetIndex = this.objectIds.indexOf(targetId);
+    if (targetIndex !== -1) {
+      this.objectIds.splice(targetIndex, 0, objectId);
+    } else {
+      this.objectIds.push(objectId);
+    }
+
+    this.moveToGroup(objectId, targetMeta.groupId);
+    this.emit('object-updated', { id: objectId, meta: this.metadata.get(objectId)! });
+  }
+
+  moveObjectAfter(objectId: string, targetId: string): void {
+    if (objectId === targetId) return;
+    const targetMeta = this.metadata.get(targetId);
+    if (!targetMeta) return;
+
+    const currentIndex = this.objectIds.indexOf(objectId);
+    if (currentIndex !== -1) this.objectIds.splice(currentIndex, 1);
+
+    const targetIndex = this.objectIds.indexOf(targetId);
+    if (targetIndex !== -1) {
+      this.objectIds.splice(targetIndex + 1, 0, objectId);
+    } else {
+      this.objectIds.push(objectId);
+    }
+
+    this.moveToGroup(objectId, targetMeta.groupId);
+    this.emit('object-updated', { id: objectId, meta: this.metadata.get(objectId)! });
   }
 
   getObjectsByType(
@@ -166,11 +234,111 @@ export class SceneManager {
     return this.getAllObjects().filter((entry) => entry.meta.type === type);
   }
 
+  // --- Groups ---
+
+  createGroup(name: string): string {
+    const id = generateId();
+    this.groups.set(id, {
+      id,
+      name,
+      collapsed: false,
+      visible: true,
+      createdAt: Date.now()
+    });
+    this.emit("group-changed", { type: "create", id });
+    return id;
+  }
+
+  restoreGroup(group: SceneGroup): void {
+    this.groups.set(group.id, { ...group });
+    this.emit("group-changed", { type: "create", id: group.id });
+  }
+
+  deleteGroup(id: string): void {
+    if (!this.groups.has(id)) return;
+    
+    // Delete all members
+    const members = this.getMembersOfGroup(id);
+    for (const memberId of members) {
+      this.removeObject(memberId);
+    }
+    
+    this.groups.delete(id);
+    this.rebuildRaycastTargets();
+    this.emit("group-changed", { type: "delete", id });
+  }
+
+  renameGroup(id: string, name: string): void {
+    const group = this.groups.get(id);
+    if (!group) return;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === group.name) return;
+    group.name = trimmed;
+    this.emit("group-changed", { type: "rename", id });
+  }
+
+  setGroupCollapsed(id: string, collapsed: boolean): void {
+    const group = this.groups.get(id);
+    if (!group) return;
+    group.collapsed = collapsed;
+    this.emit("group-changed", { type: "collapse", id });
+  }
+
+  setGroupVisible(id: string, visible: boolean): void {
+    const group = this.groups.get(id);
+    if (!group) return;
+    group.visible = visible;
+    
+    // Deselect members if becoming hidden
+    if (!visible) {
+      let changed = false;
+      for (const [objId, meta] of this.metadata) {
+        if (meta.groupId === id && this.selectedIds.has(objId)) {
+          this.selectedIds.delete(objId);
+          changed = true;
+        }
+      }
+      if (changed) {
+        this.updateSelectionBoxes();
+        this.emit("selection-changed", { selectedIds: [...this.selectedIds] });
+      }
+    }
+    
+    this.rebuildRaycastTargets();
+    this.emit("group-changed", { type: "visible", id });
+  }
+
+  moveToGroup(objectId: string, groupId: string | undefined): void {
+    const meta = this.metadata.get(objectId);
+    if (!meta) return;
+    if (groupId !== undefined && !this.groups.has(groupId)) return;
+    if (meta.groupId === groupId) return;
+    meta.groupId = groupId;
+    this.rebuildRaycastTargets();
+    this.emit("group-changed", { type: "move", objectId, groupId });
+  }
+
+  getGroups(): SceneGroup[] {
+    return Array.from(this.groups.values()).sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  getGroup(id: string): SceneGroup | undefined {
+    return this.groups.get(id);
+  }
+
+  getMembersOfGroup(groupId: string): string[] {
+    const members = [];
+    for (const [id, meta] of this.metadata) {
+      if (meta.groupId === groupId) members.push(id);
+    }
+    return members;
+  }
+
   // --- Selection ---
 
   select(id: string, additive = false): void {
     const meta = this.metadata.get(id);
-    if (meta && meta.visible === false) return;
+    if (meta && !this.isEffectivelyVisible(meta)) return;
     if (!additive) {
       this.selectedIds.clear();
       this.selectedIds.add(id);
@@ -188,7 +356,7 @@ export class SceneManager {
   selectMultiple(ids: string[], additive = false): void {
     ids = ids.filter(id => {
       const meta = this.metadata.get(id);
-      return !meta || meta.visible !== false;
+      return meta && this.isEffectivelyVisible(meta);
     });
     if (!additive) {
       this.selectedIds.clear();

@@ -661,6 +661,18 @@
           } else {
             showToast('Nothing selected');
           }
+        } else if (matchShortcut(e, 'group_selected')) {
+          e.preventDefault();
+          const selectedIds = _sceneManager.getSelectedIds();
+          if (selectedIds.length > 0) {
+            const gid = _sceneManager.createGroup('New Group');
+            if (gid) {
+              for (const sid of selectedIds) {
+                _sceneManager.moveToGroup(sid, gid);
+              }
+              commitHistory(_sceneManager);
+            }
+          }
         } else if (matchShortcut(e, 'paste')) {
           e.preventDefault();
           let text = internalClipboard;
