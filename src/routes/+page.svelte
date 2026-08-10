@@ -815,10 +815,14 @@
         }
 
         if (perspectiveGuideHelper) {
+          _cameraController.camera.updateMatrixWorld();
+          _cameraController.camera.updateProjectionMatrix();
           perspectiveGuideHelper.update($uiStore.perspectiveGuides, _cameraController.camera);
         }
 
         if (vanishingHelper.group.visible) {
+          _cameraController.camera.updateMatrixWorld();
+          _cameraController.camera.updateProjectionMatrix();
           const objsWithVanishing = _sceneManager.getAllObjects().filter(o => o.meta.showVanishingLines);
           const activeVPs = [];
           if ($uiStore.perspectiveGuides.mode !== 'disabled') {
