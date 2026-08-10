@@ -9,6 +9,7 @@
   import { InputSystem } from '$lib/core/input';
   import { createInfiniteGrid, createVerticalGuidelines } from '$lib/helpers/grid';
   import { VanishingPointHelper } from '$lib/helpers/vanishing-points';
+  import { PerspectiveGuideHelper } from '$lib/helpers/perspective-guides';
   import { LightManager } from '$lib/lighting/light-manager';
   import { Vector3, Vector2, Raycaster, Plane, Object3D, MeshStandardMaterial, Mesh, SphereGeometry } from 'three';
   import { cameraStore, updateCameraStore } from '$lib/stores/camera';
@@ -34,6 +35,7 @@
   import CompactCameraBar from '$lib/components/CompactCameraBar.svelte';
   import ViewportOverlay from '$lib/components/ViewportOverlay.svelte';
   import FloatingShaderPanel from '$lib/components/ui/FloatingShaderPanel.svelte';
+  import PerspectiveGuidesOverlay from '$lib/components/PerspectiveGuidesOverlay.svelte';
 
   let canvas: HTMLCanvasElement;
   let renderer = $state<Renderer | undefined>();
@@ -43,6 +45,7 @@
   let objectManager = $state<ObjectManager | undefined>();
   let lightManager = $state<LightManager | undefined>();
   let inputSystem = $state<InputSystem | undefined>();
+  let loop = $state<RenderLoop | undefined>();
 
   let ghostObject: Object3D | null = null;
 
@@ -176,14 +179,14 @@
 
   $effect(() => {
     let _renderer: Renderer;
-    let loop: RenderLoop;
+    let _loop: RenderLoop;
     let _sceneManager: SceneManager;
     let _cameraController: CameraController;
     let _lastFocusObjId: string | null = null;
-    let _sceneStateUrl: string | null = null;
     let _transformSystem: TransformSystem;
     let inputSystem: InputSystem;
     let vanishingHelper: VanishingPointHelper;
+    let perspectiveGuideHelper: PerspectiveGuideHelper;
     let cleanupResize = () => {};
     let cleanupKeys = () => {};
 
@@ -194,9 +197,10 @@
 
       _renderer = new Renderer({ canvas });
       await _renderer.init();
+      renderer = _renderer;
 
       _sceneManager = new SceneManager(_renderer.scene);
-      bindSceneManager(_sceneManager, () => loop?.markDirty());
+      bindSceneManager(_sceneManager, () => _loop?.markDirty());
       sceneManager = _sceneManager;
 
       objectManager = new ObjectManager(_sceneManager);
@@ -295,7 +299,7 @@
       // Use the appropriate camera from controller
       _transformSystem = new TransformSystem(_cameraController.perspCamera, canvas, _sceneManager, _cameraController);
       transformSystem = _transformSystem;
-      _transformSystem.onDirty = () => loop?.markDirty();
+      _transformSystem.onDirty = () => _loop?.markDirty();
       inputSystem = new InputSystem(canvas, _cameraController.perspCamera, _sceneManager);
       inputSystem.setTransformSystem(_transformSystem);
       inputSystem.setCameraController(_cameraController);
@@ -308,7 +312,7 @@
       // Add lights
       const _lightManager = new LightManager(_sceneManager);
       lightManager = _lightManager;
-      _lightManager.onDirty = () => loop?.markDirty();
+      _lightManager.onDirty = () => _loop?.markDirty();
       await _lightManager.applyPreset('studio');
 
       // Add helpers — placed in viewportScene so shader effects never apply to them.
@@ -318,10 +322,10 @@
       
       guidelinesFull.visible = $cameraStore.guidelines === 'full';
       
-      // Store reference to guidelines so we can toggle and move them
       _guidelinesFull = guidelinesFull;
       
       vanishingHelper = new VanishingPointHelper();
+      perspectiveGuideHelper = new PerspectiveGuideHelper();
       // Note: grid / guidelines / vanishing helper are added to viewportScene
       // after loop is created below (loop isn't available yet at this point).
 
@@ -330,7 +334,11 @@
         currentOverlays = s.overlays;
         if (grid) grid.visible = s.gridVisible;
         if (vanishingHelper) vanishingHelper.group.visible = s.vanishingVisible;
+        if (perspectiveGuideHelper) {
+          perspectiveGuideHelper.update(s.perspectiveGuides, _cameraController.perspCamera);
+        }
         updateOverlays(s.overlays);
+        _loop?.markDirty();
       });
 
       // Keyboard toggles: 1=grid, 2=vanishing
@@ -383,12 +391,6 @@
           lockOrbit: false,
           orbitMode: 'free'
         });
-
-      // Reset theme to default
-      import('$lib/stores/theme.svelte').then(({ THEME_MODES, ACCENT_PRESETS }) => {
-           // We can't easily call the setter from here without importing the stores, 
-           // but we can dispatch a custom event that Toolbar can listen to.
-        });
       };
       const onTakeScreenshot = async (e: any) => {
         const filename = e.detail?.filename || 'perspx-screenshot.png';
@@ -421,7 +423,7 @@
 
         // Wait a frame for visibility changes to apply? No, synchronous is fine for three.js
         // 2. Render synchronous frame
-        loop.renderOnce();
+        _loop.renderOnce();
 
         // 3. Get Data URL
         const dataUrl = _renderer.instance.domElement.toDataURL('image/png');
@@ -719,15 +721,16 @@
         window.removeEventListener('keydown', onKeyDownGlobal);
       };
 
-      loop = new RenderLoop(_renderer.instance, _renderer.scene, _cameraController.camera);
-      loop.handleResize(_renderer.width, _renderer.height);
-      _cameraController.onDirty = () => loop?.markDirty();
+      _loop = new RenderLoop(_renderer.instance, _renderer.scene, _cameraController.camera);
+      loop = _loop;
+      _loop.handleResize(_renderer.width, _renderer.height);
+      _cameraController.onDirty = () => _loop?.markDirty();
       _cameraController.onFovChanged = (fov: number) => {
         updateCameraStore({ fov });
       };
       
       _renderer.setCompactMode(appModeStore.mode === 'compact');
-      loop.setCompactMode(appModeStore.mode === 'compact');
+      _loop.setCompactMode(appModeStore.mode === 'compact');
       // Disable transform gizmo in compact mode (view-only)
       if (appModeStore.mode === 'compact') {
         _transformSystem.controls.enabled = false;
@@ -737,17 +740,18 @@
       // Move viewport helpers (grid, guidelines, vanishing point) to viewportScene
       // so that procedural shaders (halftone, manga, etc.) are never applied to them.
       // Gizmo overlay (transform controls, light helpers) stays in overlayScene.
-      loop.viewportScene.add(grid);
-      loop.viewportScene.add(guidelinesFull);
-      loop.viewportScene.add(vanishingHelper.group);
-      loop.overlayScene.add(_transformSystem.controls.getHelper());
+      _loop.viewportScene.add(grid);
+      _loop.viewportScene.add(guidelinesFull);
+      _loop.viewportScene.add(vanishingHelper.group);
+      _loop.viewportScene.add(perspectiveGuideHelper.group);
+      _loop.overlayScene.add(_transformSystem.controls.getHelper());
       
       // Keep light helpers out of camera effects by moving them to the overlay scene
       if (_lightManager) {
-        _lightManager.setHelperScene(loop.overlayScene);
+        _lightManager.setHelperScene(_loop.overlayScene);
       }
 
-      loop.onUpdate((_dt) => {
+      _loop.onUpdate((_dt) => {
         // Apply Store settings
         _cameraController.zolly = $cameraStore.zolly;
         if (_cameraController.getFOV() !== $cameraStore.fov) {
@@ -781,7 +785,7 @@
               } else {
                 // Same object. Update target so camera follows it.
                 _cameraController.target.copy(worldPos);
-                loop?.markDirty();
+                _loop?.markDirty();
               }
               
               _lastFocusObjId = currentObjId;
@@ -794,40 +798,44 @@
         }
 
         _cameraController.update();
-        loop.setCamera(_cameraController.camera);
+        _loop.setCamera(_cameraController.camera);
         _transformSystem.updateCamera(_cameraController.camera);
         inputSystem.updateCamera(_cameraController.camera);
         if (lightManager) lightManager.updateHelpers();
         _sceneManager.tickSelectionBoxes();
 
         // Apply camera effects
-        loop.setFisheye($cameraStore.fisheye, $cameraStore.fisheyeIntensity);
-        loop.setSwirl($cameraStore.swirl, $cameraStore.swirlAmount, $cameraStore.swirlRadius);
-        loop.setChromaticAberration($cameraStore.chromaticAberration, $cameraStore.chromaticAberrationIntensity);
-        loop.setTiltShift($cameraStore.tiltShift, $cameraStore.tiltShiftPosition, $cameraStore.tiltShiftWidth, $cameraStore.tiltShiftIntensity);
+        _loop.setFisheye($cameraStore.fisheye, $cameraStore.fisheyeIntensity);
+        _loop.setSwirl($cameraStore.swirl, $cameraStore.swirlAmount, $cameraStore.swirlRadius);
+        _loop.setChromaticAberration($cameraStore.chromaticAberration, $cameraStore.chromaticAberrationIntensity);
+        _loop.setTiltShift($cameraStore.tiltShift, $cameraStore.tiltShiftPosition, $cameraStore.tiltShiftWidth, $cameraStore.tiltShiftIntensity);
 
         if (_guidelinesFull) {
           _guidelinesFull.visible = $cameraStore.guidelines === 'full';
         }
 
+        if (perspectiveGuideHelper) {
+          perspectiveGuideHelper.update($uiStore.perspectiveGuides, _cameraController.camera);
+        }
+
         if (vanishingHelper.group.visible) {
-          const selectedIds = _sceneManager.getSelectedIds();
-          if (selectedIds.length === 1) {
-            const obj = _sceneManager.getObject(selectedIds[0]);
-            if (obj) {
-              vanishingHelper.updateForBox(obj.position, new Vector3(1, 1, 1));
-              loop?.markDirty();
+          const objsWithVanishing = _sceneManager.getAllObjects().filter(o => o.meta.showVanishingLines);
+          const activeVPs = [];
+          if ($uiStore.perspectiveGuides.mode !== 'disabled') {
+            const numVPs = $uiStore.perspectiveGuides.mode === '1pt' ? 1 : $uiStore.perspectiveGuides.mode === '2pt' ? 2 : 3;
+            for (let i = 0; i < numVPs; i++) {
+              activeVPs.push($uiStore.perspectiveGuides.vanishingPoints[i]);
             }
-          } else {
-            vanishingHelper.clear();
           }
+          vanishingHelper.updateForObjects(objsWithVanishing.map(o => o.object), _cameraController.camera, activeVPs);
+          _loop?.markDirty();
         }
       });
-      loop.start();
+      _loop.start();
 
       // Restore saved shader (if any was persisted in localStorage)
       if (shaderStore.active !== 'none') {
-        loop.setShader(shaderStore.active, shaderStore.params[shaderStore.active] ?? {});
+        _loop.setShader(shaderStore.active, shaderStore.params[shaderStore.active] ?? {});
       }
 
       const handleResize = () => {
@@ -841,9 +849,9 @@
       const onRendererResize = () => {
         if (!_renderer || !_cameraController) return;
         _cameraController.handleResize(_renderer.getAspect());
-        if (loop) {
-          loop.handleResize(_renderer.width, _renderer.height);
-          loop.markDirty();
+        if (_loop) {
+          _loop.handleResize(_renderer.width, _renderer.height);
+          _loop.markDirty();
         }
       };
       
@@ -868,18 +876,18 @@
 
     // Listen for shader change events from CameraPanel
     const onShaderChanged = (e: any) => {
-      if (loop) {
-        loop.setShader(e.detail.type, e.detail.params);
+      if (_loop) {
+        _loop.setShader(e.detail.type, e.detail.params);
       }
     };
     const onShaderParamsChanged = (e: any) => {
-      if (loop) {
-        loop.updateShaderParams(e.detail.params);
+      if (_loop) {
+        _loop.updateShaderParams(e.detail.params);
       }
     };
     window.addEventListener('perspx-shader-changed', onShaderChanged);
     window.addEventListener('perspx-shader-params-changed', onShaderParamsChanged);
-    window.addEventListener('perspx-request-render', () => loop?.markDirty());
+    window.addEventListener('perspx-request-render', () => _loop?.markDirty());
 
     // Handle application mode changes
     const onModeChanged = async (e: any) => {
@@ -923,7 +931,7 @@
 
         // 4. Disable camera post-effects
         if (_renderer) _renderer.setCompactMode(true);
-        if (loop) loop.setCompactMode(true);
+        if (_loop) _loop.setCompactMode(true);
         updateCameraStore({
           fisheye: false, fisheyeIntensity: 0,
           swirl: false, swirlAmount: 0,
@@ -951,7 +959,7 @@
 
         // 2. Restore lighting preset
         if (_renderer) _renderer.setCompactMode(false);
-        if (loop) loop.setCompactMode(false);
+        if (_loop) _loop.setCompactMode(false);
         await lightManager.applyPreset(lastDesktopLightPreset);
 
         // 3. Re-enable transform gizmo
@@ -972,7 +980,7 @@
       window.removeEventListener('perspx-mode-changed', onModeChanged);
       window.removeEventListener('perspx-shader-changed', onShaderChanged);
       window.removeEventListener('perspx-shader-params-changed', onShaderParamsChanged);
-      if (loop) loop.stop();
+      if (_loop) _loop.stop();
       if (_renderer) _renderer.dispose();
       if (_sceneManager) _sceneManager.clearAll();
       if (_cameraController) _cameraController.dispose();
@@ -1022,6 +1030,7 @@
       {/if}
       <canvas bind:this={canvas} id="viewport"></canvas>
       <ViewportOverlay />
+      <PerspectiveGuidesOverlay />
       <FloatingShaderPanel />
 
       {#if toasts.length > 0}

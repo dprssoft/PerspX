@@ -312,6 +312,11 @@
     { id: 'toggle-vanishing', label: 'Vanishing Helper', type: 'checkbox', checked: $uiStore.vanishingVisible, keepOpenOnClick: true },
     { id: 'cycle-guidelines', label: `Guidelines: ${$cameraStore.guidelines}`, type: 'checkbox', checked: $cameraStore.guidelines !== 'disabled', keepOpenOnClick: true },
     { id: 'toggle-helpers', label: 'Light Helpers', type: 'checkbox', checked: $uiStore.lightHelpersVisible, keepOpenOnClick: true },
+    { id: 'divider-vp1', label: '', divider: true },
+    { id: 'persp-off', label: 'Perspective: Off', type: 'checkbox', checked: $uiStore.perspectiveGuides.mode === 'disabled', keepOpenOnClick: true },
+    { id: 'persp-1pt', label: 'Perspective: 1-Point', type: 'checkbox', checked: $uiStore.perspectiveGuides.mode === '1pt', keepOpenOnClick: true },
+    { id: 'persp-2pt', label: 'Perspective: 2-Point', type: 'checkbox', checked: $uiStore.perspectiveGuides.mode === '2pt', keepOpenOnClick: true },
+    { id: 'persp-3pt', label: 'Perspective: 3-Point', type: 'checkbox', checked: $uiStore.perspectiveGuides.mode === '3pt', keepOpenOnClick: true },
   ] as DropdownItem[]);
 
   const toolsMenu = $derived([
@@ -331,7 +336,7 @@
     if (id === 'select-all') {
       if (sm) {
         const allIds = sm.getAllObjects()
-          .filter(o => o.meta.type !== 'light' && o.meta.type !== 'camera')
+          .filter(o => o.meta.type !== 'light')
           .map(o => o.id);
         sm.selectMultiple(allIds, false);
       }
@@ -382,6 +387,14 @@
         const isVisible = lightManager.toggleHelpers();
         uiStore.update(s => ({ ...s, lightHelpersVisible: isVisible }));
       }
+    } else if (id === 'persp-off') {
+      uiStore.update(s => ({ ...s, perspectiveGuides: { ...s.perspectiveGuides, mode: 'disabled' } }));
+    } else if (id === 'persp-1pt') {
+      uiStore.update(s => ({ ...s, perspectiveGuides: { ...s.perspectiveGuides, mode: '1pt' } }));
+    } else if (id === 'persp-2pt') {
+      uiStore.update(s => ({ ...s, perspectiveGuides: { ...s.perspectiveGuides, mode: '2pt' } }));
+    } else if (id === 'persp-3pt') {
+      uiStore.update(s => ({ ...s, perspectiveGuides: { ...s.perspectiveGuides, mode: '3pt' } }));
     }
   }
 

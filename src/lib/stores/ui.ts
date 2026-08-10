@@ -32,6 +32,14 @@ export interface UIState {
   gridVisible: boolean;
   vanishingVisible: boolean;
   lightHelpersVisible: boolean;
+  perspectiveGuides: {
+    mode: 'disabled' | '1pt' | '2pt' | '3pt';
+    vanishingPoints: { x: number; y: number }[];
+    horizonY: number;
+    lineCount: number;
+    lineColor: number;
+    lineOpacity: number;
+  };
   overlays: {
     edges: boolean;
     half: boolean;
@@ -89,6 +97,18 @@ export const uiStore = writable<UIState>({
   gridVisible: true,
   vanishingVisible: false,
   lightHelpersVisible: true,
+  perspectiveGuides: {
+    mode: 'disabled',
+    vanishingPoints: [
+      { x: 0.5, y: 0.5 }, // VP1 (center for 1pt, or left for 2pt)
+      { x: 0.85, y: 0.5 }, // VP2 (right for 2pt)
+      { x: 0.5, y: 0.1 },  // VP3 (top/bottom for 3pt)
+    ],
+    horizonY: 0.5,
+    lineCount: 16,
+    lineColor: 0x4488ff,
+    lineOpacity: 0.35,
+  },
   overlays: {
     edges: true,
     half: false,

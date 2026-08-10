@@ -212,6 +212,17 @@
         <span class="prop-badge">{meta.type}</span>
       </div>
 
+      <div class="prop-row">
+        <!-- svelte-ignore a11y_label_has_associated_control -->
+        <label>Vanishing Lines</label>
+        <input type="checkbox" checked={meta.showVanishingLines}
+          onchange={(e) => {
+            const m = sceneManager?.getMeta(selectedId!);
+            if (m) m.showVanishingLines = (e.target as HTMLInputElement).checked;
+            commit();
+          }} />
+      </div>
+
       {#if 'intensity' in obj}
         <div class="prop-row">
           <!-- svelte-ignore a11y_label_has_associated_control -->

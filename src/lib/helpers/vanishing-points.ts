@@ -2,91 +2,126 @@ import {
   Vector3,
   Group,
   BufferGeometry,
-  Line,
+  LineSegments,
   LineBasicMaterial,
   Float32BufferAttribute,
   PerspectiveCamera,
+  Camera,
+  Box3
 } from 'three';
+import type { Object3D } from 'three';
+
+export interface VpPositions {
+  x: number; // 0-1
+  y: number; // 0-1
+}
 
 /**
- * Visualizes vanishing points by drawing lines from an object
- * extending to the vanishing points on the horizon.
- *
- * This is an advanced helper for studying perspective construction.
+ * Visualizes vanishing points by drawing lines from an object's corners
+ * extending to the vanishing points on the screen.
  */
 export class VanishingPointHelper {
   public readonly group: Group;
-  private lines: Line[] = [];
+  private lines: LineSegments;
 
-  constructor(color: number = 0xffaa00, opacity: number = 0.4) {
+  constructor() {
     this.group = new Group();
     this.group.name = '_PerspX_vanishing';
 
-    // Initialize lines once
-    const colors = [0xff4444, 0x44ff44, 0x4444ff];
-    for (let i = 0; i < 3; i++) {
-      const geometry = new BufferGeometry();
-      geometry.setAttribute('position', new Float32BufferAttribute([0,0,0, 0,0,0], 3));
-      geometry.setDrawRange(0, 0); // Hide initially
-      
-      const lineMat = new LineBasicMaterial({
-        color: colors[i],
-        transparent: true,
-        opacity: 0.3,
-        depthTest: false,
-      });
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute([], 3));
+    
+    // Use vertex colors to color-code lines to their VP
+    geometry.setAttribute('color', new Float32BufferAttribute([], 3));
 
-      const line = new Line(geometry, lineMat);
-      this.lines.push(line);
-      this.group.add(line);
-    }
+    const lineMat = new LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.4,
+      depthTest: true, // Allow depth occlusion
+    });
+
+    this.lines = new LineSegments(geometry, lineMat);
+    this.group.add(this.lines);
   }
 
   /**
-   * Update vanishing lines for a given object's edges.
-   * Extends edges to where they converge (vanishing points).
+   * Update vanishing lines for a list of objects and vanishing points.
    */
-  updateForBox(
-    objectPosition: Vector3,
-    objectSize: Vector3
+  updateForObjects(
+    objects: Object3D[],
+    camera: Camera,
+    vps: VpPositions[]
   ): void {
-    // The 3 principal directions (world-aligned)
-    const directions = [
-      new Vector3(1, 0, 0),  // X
-      new Vector3(0, 1, 0),  // Y
-      new Vector3(0, 0, 1),  // Z
+    if (objects.length === 0 || vps.length === 0) {
+      this.clear();
+      return;
+    }
+
+    const vertices: number[] = [];
+    const colors: number[] = [];
+
+    const vpColors = [
+      new Vector3(1, 0.3, 0.3), // Red for VP1
+      new Vector3(0.3, 1, 0.3), // Green for VP2
+      new Vector3(0.3, 0.3, 1), // Blue for VP3
     ];
 
-    for (let i = 0; i < directions.length; i++) {
-      const dir = directions[i];
-      const extensionLength = 100; // How far the vanishing lines extend
+    const box = new Box3();
+    const corner = new Vector3();
+    const vp3D = new Vector3();
 
-      const start = objectPosition.clone().sub(dir.clone().multiplyScalar(extensionLength));
-      const end = objectPosition.clone().add(dir.clone().multiplyScalar(extensionLength));
+    for (const obj of objects) {
+      // Get world bounding box
+      box.setFromObject(obj, true);
+      if (box.isEmpty()) continue;
 
-      const line = this.lines[i];
-      const positionAttribute = line.geometry.getAttribute('position') as Float32BufferAttribute;
-      
-      positionAttribute.setXYZ(0, start.x, start.y, start.z);
-      positionAttribute.setXYZ(1, end.x, end.y, end.z);
-      positionAttribute.needsUpdate = true;
-      line.geometry.setDrawRange(0, 2); // Ensure it's drawn
+      const min = box.min;
+      const max = box.max;
+
+      // 8 corners of the bounding box
+      const corners = [
+        new Vector3(min.x, min.y, min.z),
+        new Vector3(max.x, min.y, min.z),
+        new Vector3(min.x, max.y, min.z),
+        new Vector3(max.x, max.y, min.z),
+        new Vector3(min.x, min.y, max.z),
+        new Vector3(max.x, min.y, max.z),
+        new Vector3(min.x, max.y, max.z),
+        new Vector3(max.x, max.y, max.z),
+      ];
+
+      for (let i = 0; i < vps.length; i++) {
+        const vp = vps[i];
+        const color = vpColors[i % vpColors.length];
+        
+        // Unproject the VP to a point far away
+        const ndcX = vp.x * 2 - 1;
+        const ndcY = -(vp.y * 2 - 1);
+        vp3D.set(ndcX, ndcY, 0.99).unproject(camera);
+
+        for (const c of corners) {
+          vertices.push(c.x, c.y, c.z);
+          vertices.push(vp3D.x, vp3D.y, vp3D.z);
+          colors.push(color.x, color.y, color.z);
+          colors.push(color.x, color.y, color.z);
+        }
+      }
     }
+
+    this.lines.geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
+    this.lines.geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    this.lines.geometry.setDrawRange(0, vertices.length / 3);
   }
 
   clear(): void {
-    for (const line of this.lines) {
-      line.geometry.setDrawRange(0, 0);
-    }
+    this.lines.geometry.setDrawRange(0, 0);
   }
 
   dispose(): void {
     this.clear();
-    for (const line of this.lines) {
-      line.geometry.dispose();
-      (line.material as LineBasicMaterial).dispose();
-      this.group.remove(line);
-    }
-    this.lines = [];
+    this.lines.geometry.dispose();
+    (this.lines.material as LineBasicMaterial).dispose();
+    this.group.remove(this.lines);
   }
 }

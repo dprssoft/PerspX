@@ -11,6 +11,7 @@ export interface SceneObjectMeta {
   visible: boolean;
   createdAt: number;
   groupId?: string;
+  showVanishingLines?: boolean;
 }
 
 export interface SceneGroup {
