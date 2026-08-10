@@ -10,8 +10,9 @@
   import { createInfiniteGrid, createVerticalGuidelines } from '$lib/helpers/grid';
   import { VanishingPointHelper } from '$lib/helpers/vanishing-points';
   import { PerspectiveGuideHelper } from '$lib/helpers/perspective-guides';
+  import { themeStore } from '$lib/stores/theme.svelte';
   import { LightManager } from '$lib/lighting/light-manager';
-  import { Vector3, Vector2, Raycaster, Plane, Object3D, MeshStandardMaterial, Mesh, SphereGeometry } from 'three';
+  import { Vector3, Vector2, Raycaster, Plane, Object3D, MeshStandardMaterial, Mesh, SphereGeometry, Color } from 'three';
   import { cameraStore, updateCameraStore } from '$lib/stores/camera';
   import { uiStore, getBreakpoint, getOrientation } from '$lib/stores/ui';
   import { initHistory, commitHistory, undo, redo } from '$lib/stores/history';
@@ -817,7 +818,16 @@
         if (perspectiveGuideHelper) {
           _cameraController.camera.updateMatrixWorld();
           _cameraController.camera.updateProjectionMatrix();
-          perspectiveGuideHelper.update($uiStore.perspectiveGuides, _cameraController.camera);
+          
+          const h = themeStore.accentHue / 360;
+          const s = (themeStore.accentSaturation ?? 100) / 100;
+          const l = (themeStore.accentLightness ?? 60) / 100;
+          const accentColor = new Color().setHSL(h, s, l).getHex();
+          
+          perspectiveGuideHelper.update(
+            { ...$uiStore.perspectiveGuides, lineColor: accentColor },
+            _cameraController.camera
+          );
         }
 
         if (vanishingHelper.group.visible) {

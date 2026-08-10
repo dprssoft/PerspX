@@ -64,18 +64,27 @@
   let svgElement: SVGSVGElement;
 
   $effect(() => {
-    const updateSize = () => {
-      if (svgElement) {
-        const rect = svgElement.getBoundingClientRect();
-        width = rect.width;
-        height = rect.height;
-      }
-    };
-    // Initial size
-    updateSize();
+    if (!svgElement) return;
     
-    window.addEventListener('resize', updateSize);
-    return () => window.removeEventListener('resize', updateSize);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target === svgElement) {
+          width = entry.contentRect.width;
+          height = entry.contentRect.height;
+        }
+      }
+    });
+    
+    observer.observe(svgElement);
+    
+    // Initial size
+    const rect = svgElement.getBoundingClientRect();
+    width = rect.width;
+    height = rect.height;
+    
+    return () => {
+      observer.disconnect();
+    };
   });
 </script>
 
