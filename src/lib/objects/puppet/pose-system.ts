@@ -26,6 +26,7 @@ import {
   clampAllJoints,
   clampJoint,
   flipPose,
+  isWithinLimits,
   getJointDegrees,
   mirrorPose,
   resetJoint,
@@ -62,6 +63,20 @@ type PartDrag = {
   startTarget: Vector3;
   endQuat: Quaternion | null;
   feet: { L: EffectorState | null; R: EffectorState | null } | null;
+  /**
+   * Elbow / knee: the upper arm / thigh it hangs from. Its twist about its own axis is
+   * turned so the hinge can bend toward wherever the part is dragged, like a real
+   * shoulder or hip rotating.
+   */
+  twistParent: {
+    name: string;
+    startLocal: Quaternion;
+    startWorld: Quaternion;
+    parentWorld: Quaternion;
+    /** Unit vector along the upper bone, shoulder → elbow (unchanged by twisting). */
+    axis: Vector3;
+    hingeSign: 1 | -1;
+  } | null;
   moved: boolean;
 };
 
@@ -191,6 +206,9 @@ export class PoseSystem {
     }
     this.transformSystem.controls.showXYZE = true;
     this.transformSystem.controls.showE = true;
+    this.transformSystem.controls.showX = true;
+    this.transformSystem.controls.showY = true;
+    this.transformSystem.controls.showZ = true;
     this.transformSystem.controls.setSize(this.savedGizmoSize);
     if (reattach) {
       const sel = this.sceneManager.getSelectedIds();
@@ -238,6 +256,11 @@ export class PoseSystem {
     }
     controls.setMode('rotate');
     controls.setSize(JOINT_GIZMO_SIZE);
+    // Only offer rings the joint can actually turn on (a locked ring would do nothing)
+    const lim = RIG_BY_NAME[joint].limits;
+    controls.showX = lim.x !== null;
+    controls.showY = lim.y !== null;
+    controls.showZ = lim.z !== null;
     controls.attach(bone);
     controls.getHelper().visible = true;
     controls.enabled = true;
@@ -322,6 +345,21 @@ export class PoseSystem {
 
     const hingeIndex = def.hinge === 'z' ? 2 : 0;
     const parentWorldQuat = bone.parent.getWorldQuaternion(new Quaternion());
+
+    // Elbow / knee: let the upper arm / thigh twist so the forearm / shin can point anywhere
+    const chain = Object.values(IK_CHAINS).find((c) => c.lower === joint);
+    const upperBone = chain ? getJoint(puppet, chain.upper) : undefined;
+    const twistParent =
+      kind === 'hinge' && chain && upperBone?.parent
+        ? {
+            name: chain.upper,
+            startLocal: upperBone.quaternion.clone(),
+            startWorld: upperBone.getWorldQuaternion(new Quaternion()),
+            parentWorld: upperBone.parent.getWorldQuaternion(new Quaternion()),
+            axis: pivot.clone().sub(upperBone.getWorldPosition(new Vector3())).normalize(),
+            hingeSign: chain.hingeSign,
+          }
+        : null;
     this.partDrag = {
       puppetId: hit.id,
       joint,
@@ -341,6 +379,7 @@ export class PoseSystem {
         kind === 'hips' && this.pinFeet
           ? { L: captureEffector(puppet, 'foot.L'), R: captureEffector(puppet, 'foot.R') }
           : null,
+      twistParent,
       moved: false,
     };
     this.clearHover();
@@ -372,7 +411,9 @@ export class PoseSystem {
     } else {
       const from = d.lever.clone().sub(d.pivot);
       const to = d.lever.clone().add(delta).sub(d.pivot);
-      if (d.kind === 'hinge') {
+      if (d.kind === 'hinge' && d.twistParent && to.lengthSq() > 1e-8) {
+        this.dragElbowOrKnee(puppet, bone, d, to.normalize(), limits);
+      } else if (d.kind === 'hinge') {
         const axis = d.hingeAxisWorld;
         from.addScaledVector(axis, -from.dot(axis));
         to.addScaledVector(axis, -to.dot(axis));
@@ -393,6 +434,74 @@ export class PoseSystem {
 
     puppet.updateMatrixWorld(true);
     this.onDirty?.();
+  }
+
+  /**
+   * Point a forearm / shin along `dir` (world): twist the upper bone about its own axis
+   * so the bend plane contains `dir` (as far as its limits allow), then set the hinge.
+   */
+  private dragElbowOrKnee(
+    puppet: Object3D,
+    bone: Object3D,
+    d: PartDrag,
+    dir: Vector3,
+    limits: boolean
+  ): void {
+    const t = d.twistParent!;
+    const upper = getJoint(puppet, t.name);
+    if (!upper) return;
+    const u = t.axis;
+    const sign = t.hingeSign;
+
+    // Direction the hinge must bend toward, in the plane perpendicular to the upper bone
+    const perp = dir.clone().addScaledVector(u, -u.dot(dir));
+    const applyTwist = (angle: number) => {
+      const q = new Quaternion().setFromAxisAngle(u, angle).multiply(t.startWorld);
+      upper.quaternion.copy(t.parentWorld.clone().invert().multiply(q));
+    };
+
+    if (perp.lengthSq() > 1e-4) {
+      perp.normalize();
+      // Elbows bend toward the upper bone's +Z, knees toward its -Z
+      const want = sign === -1 ? perp : perp.clone().negate();
+      const zNow = new Vector3(0, 0, 1).applyQuaternion(t.startWorld);
+      const full = Math.atan2(u.dot(new Vector3().crossVectors(zNow, want)), zNow.dot(want));
+
+      // Twist as far as the shoulder / hip allows (binary search on the twist amount)
+      let f = 1;
+      if (limits) {
+        applyTwist(full);
+        if (!isWithinLimits(t.name, upper.quaternion)) {
+          let lo = 0;
+          let hi = 1;
+          for (let i = 0; i < 10; i++) {
+            const mid = (lo + hi) / 2;
+            applyTwist(full * mid);
+            if (isWithinLimits(t.name, upper.quaternion)) lo = mid;
+            else hi = mid;
+          }
+          f = lo;
+        }
+      }
+      applyTwist(full * f);
+    } else {
+      upper.quaternion.copy(t.startLocal);
+    }
+    upper.updateWorldMatrix(true, false);
+
+    // Hinge angle in the (possibly only partly) twisted bend plane
+    const zUpper = new Vector3(0, 0, 1).applyQuaternion(upper.getWorldQuaternion(new Quaternion()));
+    const s = dir.dot(sign === -1 ? zUpper : zUpper.negate());
+    let bend = Math.atan2(s, dir.dot(u));
+    const range = RIG_BY_NAME[d.joint].limits.x;
+    if (limits && range) {
+      const max = MathUtils.degToRad(Math.max(Math.abs(range[0]), Math.abs(range[1])));
+      bend = MathUtils.clamp(bend, 0, max);
+    }
+    const e = d.startEuler.clone();
+    e.x = sign * bend;
+    bone.quaternion.setFromEuler(e);
+    clampJoint(bone, limits);
   }
 
   endPartDrag(): void {

@@ -122,14 +122,15 @@ Posing is direct: **press on a body part and drag it**. There is no need to pick
 | a **hand** (or its fingers/thumb) | the hand follows the mouse and the arm bends with IK; the shoulder stays put |
 | a **foot** | the foot follows with IK, stays flat (keeps its orientation), the knee bends |
 | the **hips** | the body moves; with **Pin feet** on, the legs re-solve so the feet stay planted (crouch, lean) |
-| a **forearm / shin / fingers** | the elbow / knee / knuckles bend along their hinge |
+| a **forearm / shin** | the elbow / knee bends, and the upper arm / thigh twists on its own axis (within its limits) so the forearm / shin can point where you drag it, not only along the hinge's bend plane |
+| the **fingers** | the knuckles bend |
 | the **head** | the neck bends (the head joint alone has little range) |
 | the **chest**, **upper arm**, **thigh**, **neck**, **thumb** | the part swings around its joint toward the mouse |
 
 The mouse moves on a plane facing the camera through the grabbed point; every result is clamped to the joint limits. Hovering a part shows a grab cursor and tints everything that will move with it. Each drag is one undo step.
 
 - A press also **selects** that part (it turns blue) and shows its angles in the pose panel.
-- **Rotate tool (R)**: small X/Y/Z rings appear on the selected joint for exact angles and twist (the free-rotate ball and outer ring are hidden so they don't cover other parts). With the Rotate tool, pressing a finger, thumb or the head selects that part itself rather than the hand or neck.
+- **Rotate tool (R)**: small rings appear on the selected joint for exact angles and twist, only for the axes that joint can turn on (an elbow shows its bend and twist rings, a knee only its bend ring). The free-rotate ball and outer ring are hidden so they don't cover other parts. With the Rotate tool, pressing a finger, thumb or the head selects that part itself rather than the hand or neck.
 - With the other tools, joints show no gizmo, so nothing covers the body.
 - **Escape** goes back up to the whole figure (then the normal Move/Rotate/Scale gizmo moves the figure); Escape again deselects. **Shift-click** also selects the whole figure.
 - The pose panel's **Joint** dropdown still reaches every joint, including the clavicles.

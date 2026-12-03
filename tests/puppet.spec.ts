@@ -134,6 +134,24 @@ test('mannequin: drag body parts directly (one gesture, no gizmo)', async ({ pag
   expect(await page.evaluate(() => (window as any).poseSystem.getActive()?.joint)).toBe('spine');
 });
 
+test('mannequin: a forearm can be dragged out of its bend plane (shoulder twists)', async ({ page }) => {
+  await addMannequin(page);
+  await page.evaluate(() => {
+    const cc = (window as any).cameraController;
+    cc.applyState(cc.target.clone().set(0.4, 1.2, 3.3), cc.target.clone().set(0, 0.95, 0));
+    cc.update();
+  });
+  await page.waitForTimeout(300);
+  await page.mouse.click(720, 880);
+  // The elbow alone only bends forward; dragging the forearm straight out to the side
+  // twists the upper arm so the forearm can point there
+  await drag(page, await screenPos(page, 'forearm.L'), 150, -40);
+  const elbow = await jointWorld(page, 'forearm.L');
+  const wrist = await jointWorld(page, 'hand.L');
+  const len = Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]);
+  expect((wrist[0] - elbow[0]) / len).toBeGreaterThan(0.8); // pointing outward (+X is the figure's left)
+});
+
 test('mannequin: hips drag keeps feet planted, presets, duplicate keeps the pose', async ({ page }) => {
   await addMannequin(page);
   await page.mouse.click(720, 880);

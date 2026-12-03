@@ -123,6 +123,18 @@ export function clampJoint(bone: Object3D, limitsEnabled: boolean): boolean {
   return true;
 }
 
+/** Whether a local rotation is inside a joint's limits (locked axes must be ~0). */
+export function isWithinLimits(jointName: string, q: Quaternion): boolean {
+  const def = RIG_BY_NAME[jointName];
+  if (!def) return true;
+  _e.setFromQuaternion(q, 'XYZ');
+  const ok = (rad: number, range: Range) =>
+    range === null
+      ? Math.abs(rad) < 1e-4
+      : rad >= MathUtils.degToRad(range[0]) - 1e-6 && rad <= MathUtils.degToRad(range[1]) + 1e-6;
+  return ok(_e.x, def.limits.x) && ok(_e.y, def.limits.y) && ok(_e.z, def.limits.z);
+}
+
 export function clampAllJoints(puppet: Object3D): void {
   const limits = puppet.userData.limitsEnabled !== false;
   for (const [, bone] of getJointMap(puppet)) clampJoint(bone, limits);
