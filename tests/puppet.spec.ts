@@ -120,7 +120,7 @@ test('mannequin: hips down with feet pinned, presets, pose saved in snapshots', 
 
   await page.locator('select').filter({ hasText: 'Choose a pose' }).selectOption('sit');
   const hip = await jointWorld(page, 'thigh.L');
-  expect(hip[1]).toBeCloseTo(0.44, 2);
+  expect(hip[1]).toBeCloseTo(0.47, 2);
 
   // Duplicate keeps the pose
   await page.keyboard.press('Escape');
@@ -134,5 +134,5 @@ test('mannequin: hips down with feet pinned, presets, pose saved in snapshots', 
         return +y.toFixed(3);
       })
   );
-  expect(hips).toEqual([0.51, 0.51]);
+  expect(hips).toEqual([0.53, 0.53]);
 });

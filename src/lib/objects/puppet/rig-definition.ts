@@ -5,7 +5,7 @@
  * joint limits, mirroring, IK chains, presets and serialization.
  *
  * Conventions
- * - Units: the figure is 1.8 units tall, feet rest on y = 0.
+ * - Units: the figure is 1.8 units tall (8 heads), feet rest on y = 0.
  * - The figure faces +Z. Its LEFT side is +X (suffix `.L`), right side is -X (`.R`).
  * - Limbs hang down along their bone's local -Y axis, so a child bone sits at (0, -length, 0).
  * - Limits are local Euler XYZ angles in degrees. `null` = axis locked at 0.
@@ -17,8 +17,48 @@ export type Vec3 = [number, number, number];
 export type Range = [number, number] | null;
 
 export type PartShape =
-  | { kind: 'box'; size: Vec3; center: Vec3 }
+  /** Any six-sided solid given by its 8 corners: bottom face 0-3, top face 4-7 (tapered boxes, wedges). */
+  | { kind: 'hexa'; corners: Vec3[] }
   | { kind: 'cylinder'; radiusTop: number; radiusBottom: number; length: number; center: Vec3 };
+
+/**
+ * Box along Y that can taper, like the construction boxes in figure drawing.
+ * `top` is the +Y end and `bottom` the -Y end, each [width (x), depth (z)].
+ * `zTop` / `zBottom` shift that end forward (+z) or back.
+ */
+function taper(
+  center: Vec3,
+  height: number,
+  top: [number, number],
+  bottom: [number, number],
+  zTop = 0,
+  zBottom = 0
+): PartShape {
+  const [cx, cy, cz] = center;
+  const yb = cy - height / 2;
+  const yt = cy + height / 2;
+  const face = (y: number, [w, d]: [number, number], dz: number): Vec3[] => [
+    [cx - w / 2, y, cz + dz - d / 2],
+    [cx + w / 2, y, cz + dz - d / 2],
+    [cx + w / 2, y, cz + dz + d / 2],
+    [cx - w / 2, y, cz + dz + d / 2],
+  ];
+  return { kind: 'hexa', corners: [...face(yb, bottom, zBottom), ...face(yt, top, zTop)] };
+}
+
+/** Foot wedge: tall at the heel/ankle, thin at the toes, flat on the ground. */
+function footWedge(ankleHeight: number): PartShape {
+  const g = -ankleHeight; // ground, relative to the ankle
+  const heel = -0.06;
+  const toe = 0.19;
+  return {
+    kind: 'hexa',
+    corners: [
+      [-0.034, g, heel], [0.034, g, heel], [0.046, g, toe], [-0.046, g, toe],
+      [-0.034, 0.006, heel], [0.034, 0.006, heel], [0.046, g + 0.026, toe], [-0.046, g + 0.026, toe],
+    ],
+  };
+}
 
 export interface JointDef {
   name: string;
@@ -47,89 +87,96 @@ export const PUPPET_COLORS = {
 
 type BaseJoint = Omit<JointDef, 'side' | 'mirror'> & { side?: 'L' | 'C' };
 
+// Proportions follow the classic 8-head construction figure: a tall ribcage box and a
+// wide, thin pelvis box with the waist between them, a cylinder neck, "meaty" shoulder
+// spheres, limbs as cylinders that taper away from the body, wedge hands and feet.
 const BASE: BaseJoint[] = [
   {
-    name: 'pelvis', label: 'Hips', parent: null, offset: [0, 0.95, 0],
-    part: { kind: 'box', size: [0.34, 0.22, 0.2], center: [0, -0.02, 0] },
+    name: 'pelvis', label: 'Hips', parent: null, offset: [0, 0.96, 0],
+    // Wide, thin box, broader at the hip bones than at the crotch
+    part: taper([0, -0.01, 0], 0.17, [0.32, 0.19], [0.25, 0.17]),
     limits: { x: [-180, 180], y: [-180, 180], z: [-180, 180] },
   },
   {
-    name: 'spine', label: 'Waist', parent: 'pelvis', offset: [0, 0.08, 0],
-    part: { kind: 'box', size: [0.4, 0.42, 0.22], center: [0, 0.23, 0] },
-    sphere: 0.115,
+    name: 'spine', label: 'Waist', parent: 'pelvis', offset: [0, 0.13, 0],
+    // Ribcage: tall box, wide at the shoulders, narrower toward the waist
+    part: taper([0, 0.23, 0], 0.32, [0.36, 0.2], [0.27, 0.17]),
+    sphere: 0.088,
     limits: { x: [-30, 60], y: [-45, 45], z: [-30, 30] },
   },
   {
-    name: 'neck', label: 'Neck', parent: 'spine', offset: [0, 0.44, 0],
-    part: { kind: 'box', size: [0.09, 0.1, 0.09], center: [0, 0.05, 0] },
-    sphere: 0.055,
+    name: 'neck', label: 'Neck', parent: 'spine', offset: [0, 0.39, 0],
+    part: { kind: 'cylinder', radiusTop: 0.04, radiusBottom: 0.047, length: 0.1, center: [0, 0.05, 0] },
+    sphere: 0.05,
     limits: { x: [-40, 50], y: [-70, 70], z: [-35, 35] },
   },
   {
     name: 'head', label: 'Head', parent: 'neck', offset: [0, 0.1, 0],
-    part: { kind: 'box', size: [0.18, 0.24, 0.21], center: [0, 0.12, 0.01] },
-    sphere: 0.048,
+    // Cranium box narrowing to the jaw
+    part: taper([0, 0.11, 0.012], 0.22, [0.155, 0.19], [0.135, 0.165], 0, 0.01),
+    sphere: 0.04,
     limits: { x: [-30, 30], y: [-20, 20], z: [-20, 20] },
   },
 
   // Arm (left). Rest pose: arm hanging at the side, palm facing the body (-X).
   {
-    name: 'clavicle.L', label: 'Shoulder blade L', parent: 'spine', offset: [0.05, 0.39, 0], side: 'L',
+    name: 'clavicle.L', label: 'Shoulder blade L', parent: 'spine', offset: [0.04, 0.36, 0], side: 'L',
     limits: { x: null, y: [-20, 20], z: [-15, 30] },
   },
   {
-    name: 'upperArm.L', label: 'Upper arm L', parent: 'clavicle.L', offset: [0.2, 0, 0], side: 'L',
-    part: { kind: 'cylinder', radiusTop: 0.045, radiusBottom: 0.037, length: 0.3, center: [0, -0.15, 0] },
-    sphere: 0.058,
+    name: 'upperArm.L', label: 'Upper arm L', parent: 'clavicle.L', offset: [0.17, 0, 0], side: 'L',
+    part: { kind: 'cylinder', radiusTop: 0.046, radiusBottom: 0.035, length: 0.29, center: [0, -0.145, 0] },
+    sphere: 0.062, // meaty shoulder
     // -X raises the arm forward, +Z raises it out to the side.
     limits: { x: [-180, 60], y: [-90, 90], z: [-10, 180] },
   },
   {
-    name: 'forearm.L', label: 'Forearm L', parent: 'upperArm.L', offset: [0, -0.3, 0], side: 'L',
-    part: { kind: 'cylinder', radiusTop: 0.037, radiusBottom: 0.03, length: 0.26, center: [0, -0.13, 0] },
-    sphere: 0.045,
+    name: 'forearm.L', label: 'Forearm L', parent: 'upperArm.L', offset: [0, -0.29, 0], side: 'L',
+    part: { kind: 'cylinder', radiusTop: 0.037, radiusBottom: 0.026, length: 0.25, center: [0, -0.125, 0] },
+    sphere: 0.04,
     // Elbow: hinge on X, bends forward (negative X). Y = forearm twist.
     limits: { x: [-150, 0], y: [-90, 90], z: null },
   },
   {
-    name: 'hand.L', label: 'Hand L', parent: 'forearm.L', offset: [0, -0.26, 0], side: 'L',
-    part: { kind: 'box', size: [0.03, 0.09, 0.09], center: [0, -0.045, 0] },
-    sphere: 0.035,
+    name: 'hand.L', label: 'Hand L', parent: 'forearm.L', offset: [0, -0.25, 0], side: 'L',
+    // Palm wedge: thick at the wrist, flatter and wider at the knuckles
+    part: taper([0, -0.045, 0], 0.09, [0.034, 0.068], [0.024, 0.086]),
+    sphere: 0.029,
     limits: { x: [-70, 70], y: null, z: [-80, 60] },
   },
   {
     name: 'fingers.L', label: 'Fingers L', parent: 'hand.L', offset: [0, -0.09, 0], side: 'L',
-    part: { kind: 'box', size: [0.03, 0.08, 0.09], center: [0, -0.04, 0] },
-    sphere: 0.02,
+    part: taper([0, -0.038, 0], 0.076, [0.022, 0.084], [0.013, 0.07]),
+    sphere: 0.013,
     // Curl toward the palm (palm faces -X, so curl is negative Z).
     limits: { x: null, y: null, z: [-100, 10] },
   },
   {
-    name: 'thumb.L', label: 'Thumb L', parent: 'hand.L', offset: [-0.012, -0.025, 0.045], side: 'L',
-    part: { kind: 'box', size: [0.026, 0.06, 0.026], center: [0, -0.03, 0] },
-    sphere: 0.017,
+    name: 'thumb.L', label: 'Thumb L', parent: 'hand.L', offset: [-0.008, -0.02, 0.04], side: 'L',
+    part: taper([0, -0.028, 0], 0.056, [0.024, 0.024], [0.015, 0.017]),
+    sphere: 0.014,
     limits: { x: [-60, 20], y: [-30, 30], z: [-50, 10] },
   },
 
   // Leg (left)
   {
-    name: 'thigh.L', label: 'Thigh L', parent: 'pelvis', offset: [0.1, -0.07, 0], side: 'L',
-    part: { kind: 'cylinder', radiusTop: 0.075, radiusBottom: 0.055, length: 0.44, center: [0, -0.22, 0] },
-    sphere: 0.078,
+    name: 'thigh.L', label: 'Thigh L', parent: 'pelvis', offset: [0.095, -0.06, 0], side: 'L',
+    part: { kind: 'cylinder', radiusTop: 0.078, radiusBottom: 0.05, length: 0.43, center: [0, -0.215, 0] },
+    sphere: 0.07,
     // -X lifts the leg forward, +Z opens it to the side.
     limits: { x: [-120, 30], y: [-45, 45], z: [-20, 80] },
   },
   {
-    name: 'shin.L', label: 'Shin L', parent: 'thigh.L', offset: [0, -0.44, 0], side: 'L',
-    part: { kind: 'cylinder', radiusTop: 0.055, radiusBottom: 0.04, length: 0.38, center: [0, -0.19, 0] },
-    sphere: 0.06,
+    name: 'shin.L', label: 'Shin L', parent: 'thigh.L', offset: [0, -0.43, 0], side: 'L',
+    part: { kind: 'cylinder', radiusTop: 0.052, radiusBottom: 0.033, length: 0.4, center: [0, -0.2, 0] },
+    sphere: 0.052,
     // Knee: hinge on X, bends backward (positive X).
     limits: { x: [0, 150], y: null, z: null },
   },
   {
-    name: 'foot.L', label: 'Foot L', parent: 'shin.L', offset: [0, -0.38, 0], side: 'L',
-    part: { kind: 'box', size: [0.09, 0.06, 0.24], center: [0, -0.03, 0.07] },
-    sphere: 0.045,
+    name: 'foot.L', label: 'Foot L', parent: 'shin.L', offset: [0, -0.4, 0], side: 'L',
+    part: footWedge(0.07),
+    sphere: 0.037,
     // -X lifts the toes, +X points them.
     limits: { x: [-30, 45], y: [-15, 15], z: [-20, 20] },
   },
@@ -144,9 +191,12 @@ function mirrorRange(r: Range): Range {
 }
 
 function mirrorJoint(j: BaseJoint): JointDef {
-  const part: PartShape | undefined = j.part
-    ? { ...j.part, center: [-j.part.center[0], j.part.center[1], j.part.center[2]] }
-    : undefined;
+  let part: PartShape | undefined;
+  if (j.part?.kind === 'cylinder') {
+    part = { ...j.part, center: [-j.part.center[0], j.part.center[1], j.part.center[2]] };
+  } else if (j.part?.kind === 'hexa') {
+    part = { kind: 'hexa', corners: j.part.corners.map(([x, y, z]) => [-x, y, z] as Vec3) };
+  }
   return {
     ...j,
     name: toR(j.name),

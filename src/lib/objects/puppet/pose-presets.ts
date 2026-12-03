@@ -20,7 +20,7 @@ export const POSE_PRESETS: Array<{ id: string; label: string; pose: PoseDegrees 
     id: 'contrapposto',
     label: 'Contrapposto',
     pose: {
-      pelvisOffset: [-0.03, -0.01, 0],
+      pelvisOffset: [-0.03, 0, 0],
       joints: {
         pelvis: [0, 6, -5],
         spine: [0, -5, 7],
@@ -42,7 +42,7 @@ export const POSE_PRESETS: Array<{ id: string; label: string; pose: PoseDegrees 
     id: 'walk',
     label: 'Walk',
     pose: {
-      pelvisOffset: [0, -0.03, 0],
+      pelvisOffset: [0, -0.021, 0],
       joints: {
         pelvis: [0, 6, 0],
         spine: [4, -8, 0],
@@ -64,7 +64,7 @@ export const POSE_PRESETS: Array<{ id: string; label: string; pose: PoseDegrees 
     id: 'run',
     label: 'Run',
     pose: {
-      pelvisOffset: [0, 0.02, 0],
+      pelvisOffset: [0, -0.21, 0],
       joints: {
         pelvis: [8, 10, 0],
         spine: [14, -14, 0],
@@ -88,7 +88,7 @@ export const POSE_PRESETS: Array<{ id: string; label: string; pose: PoseDegrees 
     id: 'sit',
     label: 'Sit',
     pose: {
-      pelvisOffset: [0, -0.44, 0],
+      pelvisOffset: [0, -0.43, 0],
       joints: {
         spine: [6, 0, 0],
         'thigh.L': [-90, 0, 4],
@@ -106,14 +106,14 @@ export const POSE_PRESETS: Array<{ id: string; label: string; pose: PoseDegrees 
     id: 'kneel',
     label: 'Kneel',
     pose: {
-      pelvisOffset: [0, -0.39, 0],
+      pelvisOffset: [0, -0.4, 0],
       joints: {
         spine: [4, 0, 0],
-        'thigh.L': [-84, 0, 4],
-        'shin.L': [84, 0, 0],
+        'thigh.L': [-88, 0, 4],
+        'shin.L': [88, 0, 0],
         'thigh.R': [0, 0, -4],
-        'shin.R': [90, 0, 0],
-        'foot.R': [-30, 0, 0],
+        'shin.R': [110, 0, 0],
+        'foot.R': [-20, 0, 0],
         'upperArm.L': [-30, 0, 8],
         'forearm.L': [-70, 0, 0],
         'upperArm.R': [-6, 0, -6],
@@ -125,7 +125,7 @@ export const POSE_PRESETS: Array<{ id: string; label: string; pose: PoseDegrees 
     id: 'crouch',
     label: 'Crouch',
     pose: {
-      pelvisOffset: [0, -0.4, -0.1],
+      pelvisOffset: [0, -0.555, -0.1],
       joints: {
         pelvis: [20, 0, 0],
         spine: [25, 0, 0],
@@ -148,6 +148,7 @@ export const POSE_PRESETS: Array<{ id: string; label: string; pose: PoseDegrees 
     id: 'reach',
     label: 'Reach up',
     pose: {
+      pelvisOffset: [0, 0.075, 0],
       joints: {
         spine: [-6, 0, -6],
         head: [-20, 0, 0],

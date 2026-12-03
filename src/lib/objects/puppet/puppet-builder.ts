@@ -1,6 +1,6 @@
-import { Bone, Group, Object3D } from 'three';
+import { Bone, BufferGeometry, Float32BufferAttribute, Group, Object3D, Vector3 } from 'three';
 import { createPrimitive } from '../primitives';
-import { RIG, PUPPET_COLORS, RIG_VERSION, type JointDef } from './rig-definition';
+import { RIG, PUPPET_COLORS, RIG_VERSION, type JointDef, type Vec3 } from './rig-definition';
 
 /**
  * Build a posable mannequin.
@@ -50,9 +50,9 @@ export function createPuppet(): Group {
 function buildPart(def: JointDef): Object3D {
   const p = def.part!;
   let part: Object3D;
-  if (p.kind === 'box') {
-    const [width, height, depth] = p.size;
-    part = createPrimitive('cube', { width, height, depth }, PUPPET_COLORS.part);
+  if (p.kind === 'hexa') {
+    // Faceted solid: overlays work exactly like on a cube
+    part = createPrimitive('cube', undefined, PUPPET_COLORS.part, hexahedronGeometry(p.corners));
   } else {
     part = createPrimitive(
       'cylinder',
@@ -66,11 +66,42 @@ function buildPart(def: JointDef): Object3D {
       },
       PUPPET_COLORS.part
     );
+    part.position.set(...p.center);
   }
-  part.position.set(...p.center);
   part.userData.isPuppetPart = true;
   part.name = `${def.name}:part`;
   return part;
+}
+
+/**
+ * Six-sided solid from 8 corners (bottom face 0-3, top face 4-7), flat shaded.
+ * Face winding is fixed up so normals always point outward, which also keeps
+ * mirrored (right-side) parts correct.
+ */
+function hexahedronGeometry(corners: Vec3[]): BufferGeometry {
+  const v = corners.map((c) => new Vector3(...c));
+  const centroid = v.reduce((a, b) => a.add(b), new Vector3()).divideScalar(v.length);
+  const faces = [
+    [0, 1, 2, 3], [4, 5, 6, 7],
+    [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7],
+  ];
+  const positions: number[] = [];
+  const ab = new Vector3();
+  const ac = new Vector3();
+  const n = new Vector3();
+  const fc = new Vector3();
+  for (let [a, b, c, d] of faces) {
+    ab.subVectors(v[b], v[a]);
+    ac.subVectors(v[c], v[a]);
+    n.crossVectors(ab, ac);
+    fc.copy(v[a]).add(v[b]).add(v[c]).add(v[d]).multiplyScalar(0.25).sub(centroid);
+    if (n.dot(fc) < 0) [b, d] = [d, b];
+    for (const i of [a, b, c, a, c, d]) positions.push(v[i].x, v[i].y, v[i].z);
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function buildJointBall(radius: number): Object3D {

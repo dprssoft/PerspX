@@ -135,13 +135,15 @@ export const PRIMITIVES: Record<PrimitiveType, PrimitiveDefinition> = {
 export function createPrimitive(
   type: PrimitiveType,
   params?: Record<string, number>,
-  color?: number
+  color?: number,
+  /** Custom shape that gets the same overlays as `type` (used for puppet parts). */
+  geometryOverride?: BufferGeometry
 ): Group {
   const def = PRIMITIVES[type];
   if (!def) throw new Error(`Unknown primitive type: ${type}`);
 
   const group = new Group();
-  const geometry = def.createGeometry(params);
+  const geometry = geometryOverride ?? def.createGeometry(params);
   
   // Base Mesh
   const baseColor = color ?? 0xffffff;
