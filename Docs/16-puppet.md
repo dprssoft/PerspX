@@ -9,7 +9,7 @@ Add an artist's mannequin to the Library: a human figure made of rigid body part
 
 | Decision | Choice | Why |
 | :--- | :--- | :--- |
-| Body style | **Segmented wooden mannequin**: one rigid mesh per body part | This is what artists use for perspective/gesture work. No skin deformation needed. |
+| Body style | **Blocky mannequin** built only from simple primitives: **boxes** for the upper body, lower body, neck and head; **cylinders** for limbs; **spheres** at every joint; **cubes** for palms, big fingers and feet | Boxes and cylinders show perspective and planes clearly, which suits a perspective-drawing tool. The joint spheres hide gaps when parts rotate. |
 | Bones | Hierarchy of `THREE.Bone` objects, with each part mesh parented to its bone | `Bone` is just an `Object3D`, so rotating a parent moves its children for free. Using `Bone` (not plain `Object3D`) lets `SkeletonHelper` draw the skeleton overlay. |
 | `SkinnedMesh`? | **Not in v1** | Skin weights add complexity, and rigid parts look better for a drawing aid. It can be added later as a "smooth body" option on the same skeleton. |
 | Rig format | **Data-driven** rig definition (joint name, parent, offset, part shape, limits) | One table drives building, limits, mirroring, presets and serialization. |
@@ -24,35 +24,39 @@ Add an artist's mannequin to the Library: a human figure made of rigid body part
 Figure height: **1.8 units**, using 8-head proportions (1 head ≈ 0.225). Feet rest at `y = 0`. All numbers are starting values to tune by eye.
 
 ```
-pelvis (root)
-├── spine
-│   └── chest
-│       ├── neck
-│       │   └── head
-│       ├── clavicle.L ── upperArm.L ── forearm.L ── hand.L
-│       └── clavicle.R ── upperArm.R ── forearm.R ── hand.R
+pelvis (root) ─ lower body box
+├── spine (waist) ─ upper body box
+│   ├── neck ─ neck box
+│   │   └── head ─ head box
+│   ├── clavicle.L ── upperArm.L ── forearm.L ── hand.L ─┬─ fingers.L
+│   │                                                    └─ thumb.L
+│   └── clavicle.R ── upperArm.R ── forearm.R ── hand.R ─┬─ fingers.R
+│                                                        └─ thumb.R
 ├── thigh.L ── shin.L ── foot.L
 └── thigh.R ── shin.R ── foot.R
 ```
 
-There are 19 joints. Hands are a single "mitten" part in v1; fingers are a possible later add-on.
+There are 24 joints. Each hand is a palm cube plus two "big finger" blocks: one for the four fingers together and one for the thumb, so the hand can open, grip or point.
 
-| Joint | Parent | Offset from parent (x, y, z) | Body part shape |
-| :--- | :--- | :--- | :--- |
-| pelvis | — | (0, 0.95, 0) | Rounded box (hips) |
-| spine | pelvis | (0, 0.10, 0) | Capsule (abdomen) |
-| chest | spine | (0, 0.22, 0) | Rounded box, tapered (ribcage) |
-| neck | chest | (0, 0.20, 0) | Cylinder |
-| head | neck | (0, 0.10, 0) | Egg (scaled sphere) + jaw block |
-| clavicle.L/R | chest | (±0.04, 0.17, 0) | none (shoulder offset only) |
-| upperArm.L/R | clavicle | (±0.15, 0, 0) | Capsule, length 0.30 |
-| forearm.L/R | upperArm | (0, −0.30, 0) | Capsule, length 0.26 |
-| hand.L/R | forearm | (0, −0.26, 0) | Flattened box, 0.18 |
-| thigh.L/R | pelvis | (±0.10, −0.05, 0) | Capsule, length 0.44 |
-| shin.L/R | thigh | (0, −0.44, 0) | Capsule, length 0.40 |
-| foot.L/R | shin | (0, −0.40, 0) | Wedge/box pointing +z, 0.25 |
+| Joint | Parent | Offset from parent (x, y, z) | Body part shape | Sphere at joint |
+| :--- | :--- | :--- | :--- | :--- |
+| pelvis | — | (0, 0.95, 0) | **Box** 0.34 × 0.22 × 0.20 (lower body) | — |
+| spine | pelvis | (0, 0.08, 0) | **Box** 0.40 × 0.42 × 0.22 (upper body) | yes (waist) |
+| neck | spine | (0, 0.42, 0) | **Box** 0.09 × 0.10 × 0.09 | yes |
+| head | neck | (0, 0.10, 0) | **Box** 0.18 × 0.25 × 0.21 | yes |
+| clavicle.L/R | spine | (±0.04, 0.36, 0) | none (shoulder offset only) | — |
+| upperArm.L/R | clavicle | (±0.16, 0, 0) | **Cylinder** r 0.045, length 0.30 | yes (shoulder) |
+| forearm.L/R | upperArm | (0, −0.30, 0) | **Cylinder** r 0.038, length 0.26 | yes (elbow) |
+| hand.L/R | forearm | (0, −0.26, 0) | **Cube** palm 0.09 × 0.09 × 0.03 | yes (wrist) |
+| fingers.L/R | hand | (0, −0.09, 0) | **Cube** 0.09 × 0.08 × 0.03 | yes (knuckles) |
+| thumb.L/R | hand | (±0.04, −0.02, 0.015) | **Cube** 0.03 × 0.06 × 0.03 | yes |
+| thigh.L/R | pelvis | (±0.10, −0.07, 0) | **Cylinder** r 0.065, length 0.44 | yes (hip) |
+| shin.L/R | thigh | (0, −0.44, 0) | **Cylinder** r 0.05, length 0.40 | yes (knee) |
+| foot.L/R | shin | (0, −0.40, 0) | **Cube** 0.09 × 0.06 × 0.24, extending forward (+z) | yes (ankle) |
 
-A small sphere at each joint gives the classic wooden-mannequin look and hides gaps when parts rotate.
+Joint sphere radius is roughly the radius of the thicker part that meets there, so the joint stays closed at any angle.
+
+Each part is offset inside its bone so the bone sits at the joint pivot. For example, a forearm cylinder is centered at `y = −0.13` under the elbow bone, so it swings around the elbow, not its middle.
 
 ### Joint limits (degrees, local Euler XYZ)
 
@@ -62,10 +66,12 @@ Limits keep poses anatomically believable. Each has an "unlimited" toggle for st
 | :--- | :--- | :--- | :--- |
 | neck | −40 … 50 | −70 … 70 | −35 … 35 |
 | head | −30 … 30 | −20 … 20 | −20 … 20 |
-| spine / chest | −30 … 45 | −35 … 35 | −25 … 25 |
+| spine (waist) | −30 … 60 | −45 … 45 | −30 … 30 |
 | upperArm | −180 … 60 | −90 … 90 | −10 … 180 (mirrored for R) |
 | forearm (elbow) | 0 … 150 | −90 … 90 | locked |
 | hand (wrist) | −70 … 80 | locked | −20 … 30 |
+| fingers (knuckles) | −10 … 100 (curl) | locked | locked |
+| thumb | −10 … 60 | −30 … 30 | −10 … 50 (mirrored for R) |
 | thigh (hip) | −120 … 30 | −45 … 45 | −20 … 80 (mirrored for R) |
 | shin (knee) | 0 … 150 (opposite to elbow) | locked | locked |
 | foot (ankle) | −45 … 30 | −15 … 15 | −20 … 20 |
@@ -142,7 +148,7 @@ Shortcuts (added to `stores/shortcuts.svelte.ts`): `M` mirrors the pose, `Alt+R`
 ### 16.5 — Later / optional
 - [ ] **IK:** drag a hand or foot effector, solved with analytic two-bone IK and a pole (knee/elbow) direction; "pin feet to ground"
 - [ ] **Proportions:** height, head count (7.5 / 8 / heroic 9), build (slim / average / heavy), and child; rebuild parts while keeping the pose
-- [ ] Hands with posable fingers
+- [ ] Hand presets (open, fist, point, grip) using the fingers and thumb joints
 - [ ] Smooth `SkinnedMesh` body option on the same skeleton
 - [ ] Load rigged glTF characters and pose their bones with the same tools
 
@@ -154,6 +160,4 @@ Shortcuts (added to `stores/shortcuts.svelte.ts`): `M` mirrors the pose, `Alt+R`
 ---
 
 ## Open questions
-1. Wooden segmented look (planned here) or a smooth body?
-2. Are mitten hands OK for v1, or do you need fingers early?
-3. Should IK (dragging hands and feet) move up into v1?
+1. Should IK (dragging hands and feet) move up into v1?
