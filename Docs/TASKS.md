@@ -1180,11 +1180,12 @@ You will type some terminal commands and paste some config code.
 
 **Goal:** Add a mannequin with bones and linked body parts that can be posed joint by joint.
 
-- [ ] 16.1 — Static mannequin in the Library
-- [ ] 16.2 — Posing (joint selection + rotate gizmo + limits)
-- [ ] 16.3 — Save, undo, duplicate
-- [ ] 16.4 — Posing UI (PosePanel, presets, mirror, skeleton overlay)
-- [ ] 16.5 — Later: IK, proportions, fingers, smooth body
+- [x] 16.1 — Static mannequin in the Library
+- [x] 16.2 — Posing (joint selection + rotate gizmo + limits)
+- [x] 16.3 — IK (drag hands and feet, hips with feet pinned)
+- [x] 16.4 — Save, undo, duplicate
+- [x] 16.5 — Posing UI (PosePanel, presets, mirror, skeleton overlay, shortcuts)
+- [ ] 16.6 — Later: proportions, separate fingers, rigged glTF characters
 
 Detailed checklists for each step are in `16-puppet.md`.
 

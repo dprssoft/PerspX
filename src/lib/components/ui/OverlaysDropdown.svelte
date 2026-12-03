@@ -18,7 +18,8 @@
     { id: 'cross', label: 'Cross' },
     { id: 'solid', label: 'Solid' },
     { id: 'xyz', label: 'XYZ' },
-    { id: 'textured', label: 'Textured' }
+    { id: 'textured', label: 'Textured' },
+    { id: 'skeleton', label: 'Skeleton' }
   ];
 
   function toggleOverlay(id: string) {

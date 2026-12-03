@@ -11,7 +11,7 @@ export interface MarqueeState {
 
 export interface DragState {
   active: boolean;
-  type: 'primitive' | 'light' | 'model' | null;
+  type: 'primitive' | 'light' | 'model' | 'puppet' | null;
   item: string | null;
 }
 
@@ -40,6 +40,8 @@ export interface UIState {
     solid: boolean;
     xyz: boolean;
     textured: boolean;
+    /** Bones of posable puppets, drawn on top. */
+    skeleton: boolean;
   };
   orientation: 'portrait' | 'landscape';
   mobileBottomSheetExpanded: boolean;
@@ -97,6 +99,7 @@ export const uiStore = writable<UIState>({
     solid: false,
     xyz: false,
     textured: false,
+    skeleton: false,
   },
   orientation: getOrientation(initialWidth, initialHeight),
   mobileBottomSheetExpanded: false,

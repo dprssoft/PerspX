@@ -104,6 +104,7 @@
     switch (type) {
       case 'light': return lightsSvg;
       case 'model': return '⬡';
+      case 'puppet': return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="4" r="2"/><path d="M12 7v7"/><path d="M7 9l5 1 5-1"/><path d="M9 21l3-7 3 7"/></svg>';
       default: return '⬡';
     }
   }

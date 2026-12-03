@@ -1,6 +1,7 @@
 <script lang="ts">
   import Panel from './Panel.svelte';
   import ScrubInput from './ScrubInput.svelte';
+  import PosePanel from './PosePanel.svelte';
   import { sceneStore } from '$lib/stores/scene';
   import type { SceneManager } from '$lib/core/scene';
   import { MathUtils } from 'three';
@@ -197,6 +198,10 @@
         </div>
       </div>
     </div>
+
+    {#if meta.type === 'puppet'}
+      <PosePanel puppetId={selectedEntry.id} puppet={obj} {tick} />
+    {/if}
 
     <div class="prop-section">
       <div class="prop-title">Object</div>

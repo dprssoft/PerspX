@@ -41,6 +41,13 @@ const DEFAULT_SHORTCUTS: ShortcutDefinition[] = [
   { id: 'mode_rotate', label: 'Rotate', group: 'Transform Modes', defaultBindings: [{ code: 'KeyR' }] },
   { id: 'mode_scale', label: 'Scale', group: 'Transform Modes', defaultBindings: [{ code: 'KeyS' }] },
   { id: 'toggle_space', label: 'Toggle Transform Space', group: 'Transform Modes', defaultBindings: [{ code: 'KeyX' }] },
+
+  // Posing (puppets)
+  { id: 'pose_mirror', label: 'Mirror Pose to Other Side', group: 'Posing', defaultBindings: [{ code: 'KeyM' }] },
+  { id: 'pose_parent', label: 'Select Parent Joint', group: 'Posing', defaultBindings: [{ code: 'BracketLeft' }] },
+  { id: 'pose_child', label: 'Select Child Joint', group: 'Posing', defaultBindings: [{ code: 'BracketRight' }] },
+  { id: 'pose_opposite', label: 'Select Opposite Joint', group: 'Posing', defaultBindings: [{ code: 'Backslash' }] },
+  { id: 'pose_reset_joint', label: 'Reset Joint', group: 'Posing', defaultBindings: [{ code: 'KeyR', alt: true }] },
 ];
 
 const STORAGE_KEY = 'perspx-shortcuts';

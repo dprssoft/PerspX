@@ -22,6 +22,9 @@
   import { flip } from 'svelte/animate';
   import { matchShortcut } from '$lib/stores/shortcuts.svelte';
   import { serializeObjects, pasteObjects } from '$lib/utils/serialization';
+  import { PoseSystem } from '$lib/objects/puppet/pose-system';
+  import { createPuppet, getPuppetParts } from '$lib/objects/puppet/puppet-builder';
+  import { registerPoseSystem } from '$lib/stores/pose';
 
   // UI Components
   import Toolbar from '$lib/components/Toolbar.svelte';
@@ -89,8 +92,8 @@
       if (!ghostObject || ghostObject.userData.itemType !== drag.item) {
         if (ghostObject) sceneManager.scene.remove(ghostObject);
         
-        if (drag.type === 'primitive') {
-          ghostObject = createPrimitive(drag.item as any);
+        if (drag.type === 'primitive' || drag.type === 'puppet') {
+          ghostObject = drag.type === 'puppet' ? createPuppet() : createPrimitive(drag.item as any);
           ghostObject.traverse((child) => {
             if (child instanceof Mesh) {
               const mat = child.material as MeshStandardMaterial;
@@ -151,6 +154,17 @@
           commitHistory(sceneManager, true);
         }
       }
+    } else if (perspxType === 'puppet' && objectManager) {
+      const id = objectManager.addPuppet();
+      if (id && intersectResult) {
+        const obj = sceneManager.getObject(id);
+        if (obj) {
+          obj.position.x = intersectPoint.x;
+          obj.position.z = intersectPoint.z;
+          obj.updateMatrixWorld();
+          commitHistory(sceneManager, true);
+        }
+      }
     } else if (perspxType === 'light' && lightManager) {
       const id = lightManager.addLight({ type: itemType as any, intensity: 1, color: 0xffffff });
       if (id && intersectResult) {
@@ -182,6 +196,7 @@
     let _lastFocusObjId: string | null = null;
     let _sceneStateUrl: string | null = null;
     let _transformSystem: TransformSystem;
+    let _poseSystem: PoseSystem | undefined;
     let inputSystem: InputSystem;
     let vanishingHelper: VanishingPointHelper;
     let cleanupResize = () => {};
@@ -208,9 +223,12 @@
         if (!_sceneManager) return;
         try {
           const objs = _sceneManager.getAllObjects();
-          for (const { object } of objs) {
-            if (!object.userData.itemType) continue;
+          for (const { object: entry } of objs) {
+            if (!entry.userData.itemType) continue;
 
+            // A puppet's body parts are each laid out like a primitive
+            const containers = entry.userData.isPuppet ? getPuppetParts(entry) : [entry];
+            for (const object of containers) {
             object.children.forEach((child: any) => {
               // ── Overlay line visibility ──────────────────────────────────
               if (child.userData.isDefaultEdges) child.visible = overlays.edges && !overlays.xyz;
@@ -263,6 +281,7 @@
                 }
               }
             });
+            }
           }
         } catch (err) {
           console.error('Error in updateOverlays:', err);
@@ -741,6 +760,16 @@
       loop.viewportScene.add(guidelinesFull);
       loop.viewportScene.add(vanishingHelper.group);
       loop.overlayScene.add(_transformSystem.controls.getHelper());
+
+      // Puppet posing: joint selection, IK, skeleton overlay
+      _poseSystem = new PoseSystem(_sceneManager, _transformSystem, loop.overlayScene);
+      _poseSystem.onDirty = () => loop?.markDirty();
+      registerPoseSystem(_poseSystem);
+      if (import.meta.env.DEV) {
+        // @ts-ignore
+        window.poseSystem = _poseSystem;
+      }
+      inputSystem.partClickHandler = (id, joint, additive) => _poseSystem?.handlePartClick(id, joint, additive) ?? false;
       
       // Keep light helpers out of camera effects by moving them to the overlay scene
       if (_lightManager) {
@@ -899,6 +928,7 @@
           solid: false,
           xyz: false,
           textured: false,
+          skeleton: false,
         }
       }));
 
@@ -976,6 +1006,7 @@
       if (_renderer) _renderer.dispose();
       if (_sceneManager) _sceneManager.clearAll();
       if (_cameraController) _cameraController.dispose();
+      if (_poseSystem) { _poseSystem.dispose(); registerPoseSystem(null); }
       if (_transformSystem) _transformSystem.dispose();
       if (inputSystem) inputSystem.dispose();
       if (vanishingHelper) vanishingHelper.dispose();

@@ -1,5 +1,7 @@
 import type { SceneManager } from '$lib/core/scene';
 import { createPrimitive, PRIMITIVES, type PrimitiveType } from './primitives';
+import { createPuppet } from './puppet/puppet-builder';
+import { applyPose, type PuppetPose } from './puppet/pose';
 import { loadModelFromFile, type ModelLoadResult } from './model-loader';
 import { isCompactMode } from '$lib/stores/appMode.svelte';
 
@@ -19,6 +21,21 @@ export class ObjectManager {
     mesh.position.y = 0.5;
 
     return this.sceneManager.addObject(mesh, 'primitive', PRIMITIVES[type].label, explicitId, explicitMeta);
+  }
+
+  /**
+   * Add a posable mannequin standing on the grid.
+   * `pose` restores a saved pose (undo/redo, scene load, paste).
+   */
+  addPuppet(explicitId?: string, explicitMeta?: any, pose?: PuppetPose | null): string {
+    if (isCompactMode()) {
+      this.removeAllNonLightObjects();
+    }
+
+    const puppet = createPuppet();
+    if (pose) applyPose(puppet, pose);
+
+    return this.sceneManager.addObject(puppet, 'puppet', 'Mannequin', explicitId, explicitMeta);
   }
 
   /**
