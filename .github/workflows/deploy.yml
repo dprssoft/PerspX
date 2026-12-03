@@ -3,6 +3,7 @@ name: Deploy Web App
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
 
 permissions:
   contents: read

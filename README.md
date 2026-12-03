@@ -12,7 +12,7 @@
 
 > [!TIP]
 > **Try it out!** 
-> *https://imyevh.github.io/PerspX/*
+> *https://dprssoft.github.io/PerspX/*
 
 ## 🚀 Key Features
 
