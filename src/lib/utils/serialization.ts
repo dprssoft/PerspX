@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import { get } from 'svelte/store';
 import { uiStore } from '$lib/stores/ui';
 import { shaderStore, setShader, setShaderParam, type ShaderType, type ShaderParams } from '$lib/stores/shader.svelte';
+import { getPose, applyPose, type PuppetPose } from '$lib/objects/puppet/pose';
 
 export interface SnapshotObject {
   meta: SceneObjectMeta;
@@ -17,6 +18,8 @@ export interface SnapshotObject {
   color?: string;
   /** For models: the original filename at time of import (not re-loadable from JSON). */
   originalFileName?: string;
+  /** For puppets: joint rotations, hip position and limits setting. */
+  pose?: PuppetPose;
 }
 
 export interface SceneSnapshot {
@@ -47,6 +50,7 @@ export function serializeScene(sceneManager: SceneManager, cameraState?: CameraS
     castShadow: 'castShadow' in object ? (object as any).castShadow : undefined,
     // Models store their original filename so users know which file to re-import
     originalFileName: meta.type === 'model' ? (object.userData.originalFileName as string | undefined) : undefined,
+    pose: meta.type === 'puppet' ? getPose(object) : undefined,
   }));
   
   let cameraPosition: [number, number, number] | undefined;
@@ -120,6 +124,9 @@ export function applySceneSnapshot(
       if ('intensity' in existing && snapObj.intensity !== undefined) {
         (existing as any).intensity = snapObj.intensity;
       }
+      if (snapObj.meta.type === 'puppet' && snapObj.pose) {
+        applyPose(existing, snapObj.pose);
+      }
       
       existing.updateMatrixWorld();
       
@@ -139,6 +146,9 @@ export function applySceneSnapshot(
         continue;
       } else if (snapObj.meta.type === 'primitive' && snapObj.itemType) {
         const newId = objectManager.addPrimitive(snapObj.itemType as any, id, snapObj.meta);
+        if (newId) id = newId;
+      } else if (snapObj.meta.type === 'puppet') {
+        const newId = objectManager.addPuppet(id, snapObj.meta, snapObj.pose);
         if (newId) id = newId;
       } else if (snapObj.meta.type === 'light' && snapObj.itemType) {
         const newId = lightManager.addLight({
@@ -235,6 +245,7 @@ export function serializeObjects(sceneManager: SceneManager, ids: string[]): Sna
       itemType: obj.userData.itemType,
       intensity: 'intensity' in obj ? (obj as any).intensity : undefined,
       color: 'color' in obj ? (obj as any).color.getHexString() : undefined,
+      pose: meta.type === 'puppet' ? getPose(obj) : undefined,
     });
   }
   return objects;
@@ -261,6 +272,8 @@ export function pasteObjects(
 
     if (newMeta.type === 'primitive' && snapObj.itemType) {
       id = objectManager.addPrimitive(snapObj.itemType as any, undefined, newMeta);
+    } else if (newMeta.type === 'puppet') {
+      id = objectManager.addPuppet(undefined, newMeta, snapObj.pose);
     } else if (newMeta.type === 'light' && snapObj.itemType) {
       id = lightManager.addLight({
         type: snapObj.itemType as any,

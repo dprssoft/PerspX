@@ -1,7 +1,7 @@
 import { Scene, Object3D, Raycaster, Vector2, Camera, BoxHelper } from "three";
 import { generateId } from "$lib/utils/math";
 
-export type ObjectType = "primitive" | "model" | "light" | "helper" | "group";
+export type ObjectType = "primitive" | "model" | "light" | "helper" | "group" | "puppet";
 
 export interface SceneObjectMeta {
   id: string;
@@ -489,7 +489,7 @@ export class SceneManager {
   raycastFromScreen(
     screenPos: Vector2,
     camera: Camera,
-  ): { id: string; object: Object3D } | null {
+  ): { id: string; object: Object3D; jointName?: string } | null {
     this.raycaster.setFromCamera(screenPos, camera);
 
     const intersects = this.raycaster.intersectObjects(this._raycastTargets, true);
@@ -502,9 +502,34 @@ export class SceneManager {
     }
 
     if (!hit?.userData.PerspXId) return null;
-    
+
+    const id: string = hit.userData.PerspXId;
+    const object = this.objects.get(id)!;
+
+    // Puppets: also report which body part (joint) was clicked. Prefer the first
+    // solid mesh of this puppet, so hidden overlay lines don't steal the pick.
+    let jointName: string | undefined;
+    if (object?.userData.isPuppet) {
+      const ordered = [
+        ...intersects.filter((i) => i.object.userData.isBaseMesh),
+        ...intersects,
+      ];
+      for (const i of ordered) {
+        let o: Object3D | null = i.object;
+        let joint: string | undefined;
+        while (o && !o.userData.PerspXId) {
+          if (!joint && o.userData.jointName) joint = o.userData.jointName;
+          o = o.parent;
+        }
+        if (o?.userData.PerspXId === id && joint) {
+          jointName = joint;
+          break;
+        }
+      }
+    }
+
     // Return the actual object from the registry (so selecting a helper returns the light)
-    return { id: hit.userData.PerspXId, object: this.objects.get(hit.userData.PerspXId)! };
+    return { id, object, jointName };
   }
 
   // --- Naming ---
@@ -539,6 +564,19 @@ export class SceneManager {
     if (!original || !meta) return null;
 
     const clone = original.clone();
+    if (original.userData.isPuppet) {
+      // Puppet parts get their own geometry/materials, so deleting one copy
+      // can't dispose buffers the other still uses, and joint highlights stay separate.
+      clone.traverse((child: any) => {
+        if (child.geometry) child.geometry = child.geometry.clone();
+        if (child.material) {
+          child.material = Array.isArray(child.material)
+            ? child.material.map((m: any) => m.clone())
+            : child.material.clone();
+          if (child.material.emissive) child.material.emissive.setHex(0x000000);
+        }
+      });
+    }
     // Offset slightly so the duplicate is distinguishable in the viewport
     clone.position.x += 0.5;
     clone.position.z += 0.5;

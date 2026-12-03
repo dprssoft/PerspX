@@ -20,6 +20,11 @@ export class InputSystem {
   private isPointerDown = false;
   private transformSystem?: TransformSystem;
   private cameraController?: any;
+  /**
+   * Called when a puppet body part is clicked. Returns true if it handled the
+   * click as a joint selection (so the normal object selection is skipped).
+   */
+  public partClickHandler: ((id: string, jointName: string, additive: boolean) => boolean) | null = null;
 
   // Track tap-and-hold for touch selection
   private holdTimer: number | null = null;
@@ -162,6 +167,7 @@ export class InputSystem {
 
     const hit = this.sceneManager.raycastFromScreen(this.mouse, this.camera);
     if (hit) {
+      if (hit.jointName && this.partClickHandler?.(hit.id, hit.jointName, e.shiftKey)) return;
       this.sceneManager.select(hit.id, additive);
     } else if (!additive) {
       this.sceneManager.deselectAll();

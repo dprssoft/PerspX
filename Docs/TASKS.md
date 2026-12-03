@@ -1176,6 +1176,23 @@ You will type some terminal commands and paste some config code.
 
 ---
 
+## Phase 16 — Posable Puppet · [16-puppet.md](./16-puppet.md)
+
+**Goal:** Add a mannequin with bones and linked body parts that can be posed joint by joint.
+
+- [x] 16.1 — Static mannequin in the Library
+- [x] 16.2 — Posing (joint selection + rotate gizmo + limits)
+- [x] 16.3 — IK (drag hands and feet, hips with feet pinned)
+- [x] 16.4 — Save, undo, duplicate
+- [x] 16.5 — Posing UI (PosePanel, presets, mirror, skeleton overlay, shortcuts)
+- [ ] 16.6 — Later: proportions, separate fingers, rigged glTF characters
+
+Detailed checklists for each step are in `16-puppet.md`.
+
+---
+
+---
+
 ## You built PerspX!
 
 ```
@@ -1194,6 +1211,7 @@ Phase 12 [ ]  Mobile / Responsive
 Phase 13 [ ]  Performance Pass
 Phase 14 [ ]  Export & Undo/Redo
 Phase 15 [ ]  Native App (Tauri)
+Phase 16 [ ]  Posable Puppet
 ```
 
 Go back to [00-architecture.md](./00-architecture.md) to review the full system.

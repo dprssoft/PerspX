@@ -18,6 +18,7 @@
   // ── Accordion state ────────────────────────────────────────────────────────
   let accordions = $state({
     primitives: true,
+    figures: true,
     lights: false,
     models: false
   });
@@ -93,6 +94,10 @@
     objectManager?.addPrimitive(type);
   }
 
+  function addPuppet() {
+    objectManager?.addPuppet();
+  }
+
   function addLight(type: 'point' | 'directional' | 'spot') {
     if (!lightManager) return;
     lightManager.addLight({ type, intensity: 1, color: 0xffffff });
@@ -135,6 +140,36 @@
               <span class="lib-label">{p.label}</span>
             </button>
           {/each}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Figures Section -->
+  <button class="accordion-header" class:open={accordions.figures} onclick={() => toggleAccordion('figures')}>
+    <div class="accordion-title-wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron"><path d="m9 18 6-6-6-6"/></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="accordion-icon"><circle cx="12" cy="4" r="2"/><path d="M12 7v7"/><path d="M7 9l5 1 5-1"/><path d="M9 21l3-7 3 7"/></svg>
+      <span>Figures</span>
+    </div>
+    <span class="accordion-badge">[1]</span>
+  </button>
+  <div class="accordion-content" class:open={accordions.figures}>
+    <div class="accordion-inner">
+      <div class="accordion-inner-padding">
+        <div class="library-grid">
+          <button class="lib-item" draggable="true"
+            ondragstart={(e) => {
+              e.dataTransfer?.setData('application/perspx-type', 'puppet');
+              e.dataTransfer?.setData('application/perspx-item', 'mannequin');
+              const img = new Image(); img.src = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='; e.dataTransfer?.setDragImage(img, 0, 0);
+              uiStore.update(s => ({ ...s, drag: { active: true, type: 'puppet', item: 'mannequin' } }));
+            }}
+            ondragend={() => uiStore.update(s => ({ ...s, drag: { active: false, type: null, item: null } }))}
+            onclick={addPuppet} title="Add a posable mannequin">
+            <span class="lib-icon"></span>
+            <span class="lib-label">Mannequin</span>
+          </button>
         </div>
       </div>
     </div>

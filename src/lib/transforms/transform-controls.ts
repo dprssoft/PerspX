@@ -31,6 +31,13 @@ export class TransformSystem {
   public onDirty: (() => void) | null = null;
   public isShiftDown: boolean = false;
   public isCtrlDown: boolean = false;
+  /**
+   * Lets the puppet pose system take over the gizmo when a joint of the selected
+   * puppet is being posed. Returns true if it attached the gizmo itself.
+   */
+  public jointAttachHook: ((id: string) => boolean) | null = null;
+  /** Called on Escape before deselecting; return true to stop there (e.g. leave joint posing). */
+  public cancelHook: (() => boolean) | null = null;
 
   private updateModifiers(e: KeyboardEvent | MouseEvent | PointerEvent | TouchEvent) {
     let ctrl = false;
@@ -289,6 +296,10 @@ export class TransformSystem {
 
     this.activeObjectIds = [id];
 
+    if (this.jointAttachHook?.(id)) return;
+    // A joint may have switched the gizmo's internal mode; bring it back in line with the tool
+    if (this._currentMode !== 'select') this.controls.setMode(this._currentMode);
+
     if (this._currentMode === 'scale') {
       this.dummyPivot.position.copy(obj.getWorldPosition(new Vector3()));
       this.dummyPivot.quaternion.copy(obj.getWorldQuaternion(new Quaternion()));
@@ -340,6 +351,7 @@ export class TransformSystem {
     this.previousPivotScale.copy(this.dummyPivot.scale);
     this.previousPivotMatrix.copy(this.dummyPivot.matrixWorld);
 
+    if (this._currentMode !== 'select') this.controls.setMode(this._currentMode);
     this.controls.attach(this.dummyPivot);
     this.controls.visible = this._currentMode !== 'select';
     this.controls.enabled = this._currentMode !== 'select';
@@ -481,6 +493,7 @@ export class TransformSystem {
       this.toggleSpace();
     } else if (matchShortcut(e, 'cancel')) {
       e.preventDefault();
+      if (this.cancelHook?.()) return;
       this.setMode('select');
       this.detach();
       this.sceneManager.deselectAll();
