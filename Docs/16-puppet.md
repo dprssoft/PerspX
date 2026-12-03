@@ -103,10 +103,10 @@ tests/puppet.spec.ts                      # Playwright tests
 
 | File | Change |
 | :--- | :--- |
-| `core/scene.ts` | `'puppet'` added to `ObjectType`. `raycastFromScreen` also returns the clicked `jointName` (preferring the first solid mesh hit, so hidden overlay lines don't steal the pick). `duplicateObject` gives a puppet copy its own geometry and materials. |
-| `core/input.ts` | `partClickHandler`: a click on a body part of the already-selected puppet selects that joint instead of the object. |
+| `core/scene.ts` | `'puppet'` added to `ObjectType`. `raycastFromScreen` also returns the hit `point` and the clicked `jointName` (preferring the first solid mesh hit, so hidden overlay lines don't steal the pick). `duplicateObject` gives a puppet copy its own geometry and materials. |
+| `core/input.ts` | `partDragHandler`: a press on a puppet part starts a part drag (pointer capture, camera off, no marquee); hover feedback once per frame. |
 | `objects/object-manager.ts` | `addPuppet(explicitId?, explicitMeta?, pose?)`, which follows `addPrimitive()` (including compact-mode replace). |
-| `transforms/transform-controls.ts` | `jointAttachHook` lets the pose system attach the gizmo to a bone or IK handle; `cancelHook` makes Escape leave joint posing first. The gizmo's internal mode is re-synced with the tool on every attach. |
+| `transforms/transform-controls.ts` | `jointAttachHook` lets the pose system decide the gizmo for a selected joint (rings with the Rotate tool, none otherwise); `cancelHook` makes Escape leave joint posing first. The gizmo's internal mode is re-synced with the tool on every attach. |
 | `utils/serialization.ts` | `SnapshotObject.pose` (quaternions per joint, hip position, limits on/off, rig version). Restored in `applySceneSnapshot` (existing and new puppets) and `pasteObjects`; included in `serializeObjects` (copy). |
 | `routes/+page.svelte` | Creates the `PoseSystem`; overlays are applied to each puppet part; drag & drop from the Library; `window.poseSystem` in dev. |
 | `stores/ui.ts`, `OverlaysDropdown.svelte` | New **Skeleton** overlay; `'puppet'` drag type. |
@@ -115,13 +115,24 @@ tests/puppet.spec.ts                      # Playwright tests
 
 ### Selection and posing
 
-1. **Click a mannequin** to select the whole figure, as with any object. The normal gizmo moves, rotates or scales it.
-2. **Click a body part of the already-selected figure** to pose that joint. The part turns blue.
-   - **Rotate (R)** (and Scale, which makes no sense for a joint) rotates the joint in local space, clamped to its limits.
-   - **Move (G) on a hand or foot** drags it with IK: the shoulder/hip stays put, the elbow/knee bends the natural way and keeps its current bend plane. Feet keep their world orientation (stay flat); hands follow the forearm.
-   - **Move (G) on the hips** moves the body. With **Pin feet** on, the legs re-solve so the feet stay planted (crouching, leaning). Rotating the hips also keeps the feet pinned.
-3. **Escape** goes back up to the whole figure; Escape again deselects.
-4. The pose panel's **Joint** dropdown reaches every joint, including the small ones (clavicle, thumb) that are hard to click.
+Posing is direct: **press on a body part and drag it**. There is no need to pick joints from a list or to select the figure first.
+
+| You drag… | What happens |
+| :--- | :--- |
+| a **hand** (or its fingers/thumb) | the hand follows the mouse and the arm bends with IK; the shoulder stays put |
+| a **foot** | the foot follows with IK, stays flat (keeps its orientation), the knee bends |
+| the **hips** | the body moves; with **Pin feet** on, the legs re-solve so the feet stay planted (crouch, lean) |
+| a **forearm / shin / fingers** | the elbow / knee / knuckles bend along their hinge |
+| the **head** | the neck bends (the head joint alone has little range) |
+| the **chest**, **upper arm**, **thigh**, **neck**, **thumb** | the part swings around its joint toward the mouse |
+
+The mouse moves on a plane facing the camera through the grabbed point; every result is clamped to the joint limits. Hovering a part shows a grab cursor and tints everything that will move with it. Each drag is one undo step.
+
+- A press also **selects** that part (it turns blue) and shows its angles in the pose panel.
+- **Rotate tool (R)**: small X/Y/Z rings appear on the selected joint for exact angles and twist (the free-rotate ball and outer ring are hidden so they don't cover other parts). With the Rotate tool, pressing a finger, thumb or the head selects that part itself rather than the hand or neck.
+- With the other tools, joints show no gizmo, so nothing covers the body.
+- **Escape** goes back up to the whole figure (then the normal Move/Rotate/Scale gizmo moves the figure); Escape again deselects. **Shift-click** also selects the whole figure.
+- The pose panel's **Joint** dropdown still reaches every joint, including the clavicles.
 
 | Shortcut | Action |
 | :--- | :--- |
@@ -156,9 +167,10 @@ Analytic two-bone IK with the middle joint as a true hinge on its local X axis:
 - [x] Joint sub-selection and highlight of the selected part
 - [x] Local-space rotate gizmo on the bone; limits clamped while dragging
 
-### 16.3 — IK
+### 16.3 — IK and direct dragging
 - [x] Drag hands and feet with two-bone IK
 - [x] Hips move with feet pinned
+- [x] Press-and-drag any body part (no joint picking, no gizmo in the way)
 
 ### 16.4 — Save, undo, duplicate
 - [x] `pose` in `SnapshotObject`; restored by undo/redo, scene load, paste
@@ -180,5 +192,5 @@ Analytic two-bone IK with the middle joint as a true hinge on its local X axis:
 ### Tests
 `tests/puppet.spec.ts` (Playwright, runs against the dev server):
 - [x] Add a mannequin, select a joint by clicking it, elbow limits
-- [x] Drag a hand with IK (real mouse drag on the gizmo), then undo
-- [x] Hips down with feet pinned, Sit preset, duplicate keeps the pose
+- [x] Drag body parts directly with the real mouse: forearm (elbow bends) on an unselected figure, hand with IK, undo, part selection with the Rotate rings showing
+- [x] Hips drag keeps feet planted, Sit preset, duplicate keeps the pose

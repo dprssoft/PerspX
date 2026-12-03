@@ -71,6 +71,11 @@ export interface JointDef {
   /** Radius of the ball drawn at this joint's pivot. */
   sphere?: number;
   limits: { x: Range; y: Range; z: Range };
+  /**
+   * Hinge joints bend on a single axis (elbow, knee, knuckles). Dragging the part
+   * turns only that axis, so it follows the mouse along its natural arc.
+   */
+  hinge?: 'x' | 'z';
   /** Name of the opposite-side joint, for mirroring. */
   mirror?: string;
   side: 'L' | 'R' | 'C';
@@ -136,6 +141,7 @@ const BASE: BaseJoint[] = [
     sphere: 0.04,
     // Elbow: hinge on X, bends forward (negative X). Y = forearm twist.
     limits: { x: [-150, 0], y: [-90, 90], z: null },
+    hinge: 'x',
   },
   {
     name: 'hand.L', label: 'Hand L', parent: 'forearm.L', offset: [0, -0.25, 0], side: 'L',
@@ -150,6 +156,7 @@ const BASE: BaseJoint[] = [
     sphere: 0.013,
     // Curl toward the palm (palm faces -X, so curl is negative Z).
     limits: { x: null, y: null, z: [-100, 10] },
+    hinge: 'z',
   },
   {
     name: 'thumb.L', label: 'Thumb L', parent: 'hand.L', offset: [-0.008, -0.02, 0.04], side: 'L',
@@ -172,6 +179,7 @@ const BASE: BaseJoint[] = [
     sphere: 0.052,
     // Knee: hinge on X, bends backward (positive X).
     limits: { x: [0, 150], y: null, z: null },
+    hinge: 'x',
   },
   {
     name: 'foot.L', label: 'Foot L', parent: 'shin.L', offset: [0, -0.4, 0], side: 'L',

@@ -2,6 +2,15 @@ import { Vector2, type Camera, Object3D } from 'three';
 import { SelectionBox } from 'three/addons/interactive/SelectionBox.js';
 import type { SceneManager } from './scene';
 import type { TransformSystem } from '../transforms/transform-controls';
+import { isCompactMode } from '../stores/appMode.svelte';
+
+/** Press-and-drag posing of puppet body parts (implemented by PoseSystem). */
+export interface PartDragHandler {
+  beginPartDrag(ndc: Vector2, camera: Camera): boolean;
+  movePartDrag(ndc: Vector2, camera: Camera): void;
+  endPartDrag(): void;
+  hoverPart(ndc: Vector2 | null, camera: Camera): boolean;
+}
 import { uiStore } from '../stores/ui';
 import { get } from 'svelte/store';
 import { cameraStore } from '../stores/camera';
@@ -25,6 +34,10 @@ export class InputSystem {
    * click as a joint selection (so the normal object selection is skipped).
    */
   public partClickHandler: ((id: string, jointName: string, additive: boolean) => boolean) | null = null;
+  public partDragHandler: PartDragHandler | null = null;
+  private isPartDrag = false;
+  private hoverFrame: number | null = null;
+  private hoverEvent: PointerEvent | null = null;
 
   // Track tap-and-hold for touch selection
   private holdTimer: number | null = null;
@@ -38,6 +51,8 @@ export class InputSystem {
 
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     this.canvas.addEventListener('pointermove', this.onPointerMove);
+    this.canvas.addEventListener('pointerleave', this.onPointerLeave);
+    this.canvas.addEventListener('pointercancel', this.onPointerCancel);
     window.addEventListener('pointerup', this.onPointerUp);
   }
 
@@ -55,6 +70,18 @@ export class InputSystem {
     // Ignore if clicking on a transform gizmo handle
     if (this.transformSystem && this.transformSystem.controls.axis !== null) return;
 
+    // Press on a puppet body part: select it and pose it by dragging
+    // (Shift-click still selects the whole figure the normal way)
+    if (this.partDragHandler && !e.shiftKey && !isCompactMode()) {
+      if (this.partDragHandler.beginPartDrag(this.eventToNdc(e), this.camera)) {
+        this.isPartDrag = true;
+        if (this.cameraController) this.cameraController.enabled = false;
+        try { this.canvas.setPointerCapture(e.pointerId); } catch { /* not critical */ }
+        this.canvas.style.cursor = 'grabbing';
+        return;
+      }
+    }
+
     this.isPointerDown = true;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
     this.isDragging = false;
@@ -64,7 +91,14 @@ export class InputSystem {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (!this.isPointerDown) return;
+    if (this.isPartDrag) {
+      this.partDragHandler?.movePartDrag(this.eventToNdc(e), this.camera);
+      return;
+    }
+    if (!this.isPointerDown) {
+      if (e.pointerType === 'mouse' && e.buttons === 0) this.scheduleHover(e);
+      return;
+    }
 
     // Ignore if transform gizmo is being interacted with
     if (this.transformSystem && this.transformSystem.controls.dragging) return;
@@ -97,6 +131,16 @@ export class InputSystem {
 
   private onPointerUp = (e: PointerEvent): void => {
     if (e.button !== 0) return;
+
+    if (this.isPartDrag) {
+      this.isPartDrag = false;
+      this.partDragHandler?.endPartDrag();
+      if (this.cameraController) this.cameraController.enabled = true;
+      try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* not critical */ }
+      this.canvas.style.cursor = '';
+      this.scheduleHover(e);
+      return;
+    }
 
     if (this.cameraController) {
       this.cameraController.lockOrbit = false;
@@ -154,6 +198,45 @@ export class InputSystem {
     
     return { x: ndcX, y: ndcY };
   }
+
+  /** Pointer position in normalized device coordinates, with the camera lens effects applied. */
+  private eventToNdc(e: PointerEvent): Vector2 {
+    const rect = this.canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    let warped = this.applySwirl(x, y);
+    warped = this.applyFisheye(warped.x, warped.y);
+    return new Vector2(warped.x, warped.y);
+  }
+
+  /** Hover feedback over puppet parts, at most once per frame. */
+  private scheduleHover(e: PointerEvent) {
+    if (!this.partDragHandler || isCompactMode()) return;
+    this.hoverEvent = e;
+    if (this.hoverFrame !== null) return;
+    this.hoverFrame = requestAnimationFrame(() => {
+      this.hoverFrame = null;
+      const ev = this.hoverEvent;
+      if (!ev || !this.partDragHandler) return;
+      const gizmoHovered = this.transformSystem && this.transformSystem.controls.axis !== null;
+      const over = !gizmoHovered && this.partDragHandler.hoverPart(this.eventToNdc(ev), this.camera);
+      if (!gizmoHovered) this.canvas.style.cursor = over ? 'grab' : '';
+    });
+  }
+
+  private onPointerCancel = (): void => {
+    if (!this.isPartDrag) return;
+    this.isPartDrag = false;
+    this.partDragHandler?.endPartDrag();
+    if (this.cameraController) this.cameraController.enabled = true;
+    this.canvas.style.cursor = '';
+  };
+
+  private onPointerLeave = (): void => {
+    if (this.isPartDrag || !this.partDragHandler) return;
+    this.partDragHandler.hoverPart(null, this.camera);
+    this.canvas.style.cursor = '';
+  };
 
   private performSelection(e: PointerEvent, additive: boolean) {
     const rect = this.canvas.getBoundingClientRect();
@@ -231,6 +314,9 @@ export class InputSystem {
   dispose() {
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.canvas.removeEventListener('pointercancel', this.onPointerCancel);
     window.removeEventListener('pointerup', this.onPointerUp);
+    if (this.hoverFrame !== null) cancelAnimationFrame(this.hoverFrame);
   }
 }

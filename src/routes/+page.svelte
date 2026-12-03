@@ -770,6 +770,7 @@
         window.poseSystem = _poseSystem;
       }
       inputSystem.partClickHandler = (id, joint, additive) => _poseSystem?.handlePartClick(id, joint, additive) ?? false;
+      inputSystem.partDragHandler = _poseSystem;
       
       // Keep light helpers out of camera effects by moving them to the overlay scene
       if (_lightManager) {

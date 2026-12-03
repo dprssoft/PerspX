@@ -22,7 +22,6 @@
     void tick;
     return puppet.userData.limitsEnabled !== false;
   });
-  let mode = $derived($uiStore.transformMode);
 
   function axisRange(axis: 0 | 1 | 2): [number, number] | null {
     if (!def) return null;
@@ -32,17 +31,15 @@
   }
 
   let hint = $derived.by(() => {
-    if (!activeJoint) return 'Click a body part of the selected figure to pose it.';
-    const limb = activeJoint.startsWith('hand') ? 'hand' : 'foot';
+    if (!activeJoint) return 'Drag any body part to pose it: hands and feet pull the whole limb, the hips move the body. Esc selects the whole figure again.';
+    const isHand = activeJoint.startsWith('hand');
     if (IK_CHAINS[activeJoint]) {
-      return mode === 'translate'
-        ? `Drag the ${limb}: the whole ${limb === 'hand' ? 'arm' : 'leg'} follows (IK). Rotate (R) turns the ${limb === 'hand' ? 'wrist' : 'ankle'}.`
-        : `Switch to Move (G) to drag this ${limb} with IK.`;
+      return `Drag the ${isHand ? 'hand' : 'foot'} and the ${isHand ? 'arm' : 'leg'} follows. Rotate tool (R) shows rings to turn the ${isHand ? 'wrist' : 'ankle'}.`;
     }
     if (activeJoint === 'pelvis') {
-      return `Move (G) shifts the hips${$poseStore.pinFeet ? ' with feet planted' : ''}. Rotate (R) turns them.`;
+      return `Drag the hips to move the body${$poseStore.pinFeet ? ' with the feet planted' : ''}. Rotate tool (R) shows rings to turn them.`;
     }
-    return 'Rotate to bend this joint. [ ] parent/child, \\ other side, M mirror.';
+    return 'Drag the part to swing it. Rotate tool (R) shows rings for exact angles and twist. [ ] parent/child, \\ other side, M mirror.';
   });
 
   function onJointPick(e: Event) {

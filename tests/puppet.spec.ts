@@ -28,7 +28,15 @@ async function screenPos(page: Page, joint: string, partCenter = true) {
       const part = usePart ? bone.children.find((c: any) => c.userData.isPuppetPart && !c.userData.isJointBall) : null;
       const cam = w.cameraController.camera;
       cam.updateMatrixWorld();
-      const v = (part ?? bone).getWorldPosition(w.cameraController.target.clone());
+      // Middle of the part's solid mesh (tapered boxes are built around the joint, not centred on it)
+      const v = w.cameraController.target.clone();
+      if (part) {
+        const mesh = part.children.find((c: any) => c.userData.isBaseMesh);
+        mesh.geometry.computeBoundingBox();
+        mesh.geometry.boundingBox.getCenter(v).applyMatrix4(mesh.matrixWorld);
+      } else {
+        bone.getWorldPosition(v);
+      }
       v.project(cam);
       const r = document.querySelector('canvas')!.getBoundingClientRect();
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
@@ -80,41 +88,58 @@ test('mannequin: add, select a joint by clicking, limits', async ({ page }) => {
   expect(deg).toEqual([-150, 0]);
 });
 
-test('mannequin: drag a hand with IK, then undo', async ({ page }) => {
-  const id = await addMannequin(page);
-  await page.evaluate((pid) => (window as any).poseSystem.selectJoint(pid, 'hand.L'), id);
-  await page.keyboard.press('g');
-
-  const shoulder = await jointWorld(page, 'upperArm.L');
-  const before = await jointWorld(page, 'hand.L');
-  const start = await screenPos(page, 'hand.L', false);
-  await page.mouse.move(start.x, start.y);
+async function drag(page: Page, from: { x: number; y: number }, dx: number, dy: number) {
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  for (let i = 1; i <= 15; i++) await page.mouse.move(start.x + i * 6, start.y - i * 12);
+  for (let i = 1; i <= 12; i++) await page.mouse.move(from.x + (dx * i) / 12, from.y + (dy * i) / 12);
   await page.mouse.up();
+}
 
-  const after = await jointWorld(page, 'hand.L');
-  expect(after[1]).toBeGreaterThan(before[1] + 0.2); // hand went up
-  expect(await jointWorld(page, 'upperArm.L')).toEqual(shoulder); // shoulder stayed put
+test('mannequin: drag body parts directly (one gesture, no gizmo)', async ({ page }) => {
+  await addMannequin(page);
+  // Front view so both hands are visible
+  await page.evaluate(() => {
+    const cc = (window as any).cameraController;
+    cc.applyState(cc.target.clone().set(0.4, 1.2, 3.3), cc.target.clone().set(0, 0.95, 0));
+    cc.update();
+  });
+  await page.waitForTimeout(300);
+  await page.mouse.click(720, 880); // nothing selected
 
+  // Press-and-drag the forearm of an unselected figure: selects it and bends the elbow
+  await drag(page, await screenPos(page, 'forearm.L'), 0, -60);
+  const elbow = await page.evaluate(() => {
+    const ps = (window as any).poseSystem;
+    return [ps.getActive()?.joint, Math.round(ps.getJointDegrees()[0])];
+  });
+  expect(elbow[0]).toBe('forearm.L');
+  expect(elbow[1]).toBeLessThan(-30);
+
+  // Drag the other hand: IK moves it, the shoulder stays put
+  const shoulder = await jointWorld(page, 'upperArm.R');
+  const before = await jointWorld(page, 'hand.R');
+  await drag(page, await screenPos(page, 'hand.R'), -60, -140);
+  const after = await jointWorld(page, 'hand.R');
+  expect(after[1]).toBeGreaterThan(before[1] + 0.2);
+  expect(await jointWorld(page, 'upperArm.R')).toEqual(shoulder);
+
+  // Undo steps back one drag
   await page.keyboard.press('Control+z');
-  const undone = await jointWorld(page, 'hand.L');
-  expect(undone[1]).toBeCloseTo(before[1], 3);
+  expect((await jointWorld(page, 'hand.R'))[1]).toBeCloseTo(before[1], 3);
+
+  // With the Rotate tool, rings appear on the selected joint but other parts stay clickable
+  await page.keyboard.press('r');
+  const chest = await screenPos(page, 'spine');
+  await page.mouse.click(chest.x, chest.y - 25);
+  expect(await page.evaluate(() => (window as any).poseSystem.getActive()?.joint)).toBe('spine');
 });
 
-test('mannequin: hips down with feet pinned, presets, pose saved in snapshots', async ({ page }) => {
-  const id = await addMannequin(page);
+test('mannequin: hips drag keeps feet planted, presets, duplicate keeps the pose', async ({ page }) => {
+  await addMannequin(page);
+  await page.mouse.click(720, 880);
   const footBefore = await jointWorld(page, 'foot.L');
-  await page.evaluate((pid) => {
-    const ps = (window as any).poseSystem;
-    ps.selectJoint(pid, 'pelvis');
-    const tc = ps.transformSystem.controls;
-    tc.dragging = true;
-    tc.dispatchEvent({ type: 'dragging-changed', value: true });
-    for (let i = 0; i < 10; i++) { tc.object.position.y -= 0.03; tc.dispatchEvent({ type: 'objectChange' }); }
-    tc.dragging = false;
-    tc.dispatchEvent({ type: 'dragging-changed', value: false });
-  }, id);
+  await drag(page, await screenPos(page, 'pelvis'), 0, 80);
+  expect((await jointWorld(page, 'pelvis'))[1]).toBeLessThan(0.85);
   const footAfter = await jointWorld(page, 'foot.L');
   footAfter.forEach((v, i) => expect(v).toBeCloseTo(footBefore[i], 3));
 

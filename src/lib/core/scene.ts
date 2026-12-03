@@ -1,4 +1,4 @@
-import { Scene, Object3D, Raycaster, Vector2, Camera, BoxHelper } from "three";
+import { Scene, Object3D, Raycaster, Vector2, Vector3, Camera, BoxHelper } from "three";
 import { generateId } from "$lib/utils/math";
 
 export type ObjectType = "primitive" | "model" | "light" | "helper" | "group" | "puppet";
@@ -489,7 +489,7 @@ export class SceneManager {
   raycastFromScreen(
     screenPos: Vector2,
     camera: Camera,
-  ): { id: string; object: Object3D; jointName?: string } | null {
+  ): { id: string; object: Object3D; jointName?: string; point: Vector3 } | null {
     this.raycaster.setFromCamera(screenPos, camera);
 
     const intersects = this.raycaster.intersectObjects(this._raycastTargets, true);
@@ -509,6 +509,7 @@ export class SceneManager {
     // Puppets: also report which body part (joint) was clicked. Prefer the first
     // solid mesh of this puppet, so hidden overlay lines don't steal the pick.
     let jointName: string | undefined;
+    let point = intersects[0].point;
     if (object?.userData.isPuppet) {
       const ordered = [
         ...intersects.filter((i) => i.object.userData.isBaseMesh),
@@ -523,13 +524,14 @@ export class SceneManager {
         }
         if (o?.userData.PerspXId === id && joint) {
           jointName = joint;
+          point = i.point;
           break;
         }
       }
     }
 
     // Return the actual object from the registry (so selecting a helper returns the light)
-    return { id, object, jointName };
+    return { id, object, jointName, point };
   }
 
   // --- Naming ---

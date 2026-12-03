@@ -1,4 +1,18 @@
-import { Color, MathUtils, Object3D, Quaternion, Scene, SkeletonHelper } from 'three';
+import {
+  Box3,
+  Color,
+  Euler,
+  MathUtils,
+  Object3D,
+  Plane,
+  Quaternion,
+  Raycaster,
+  Scene,
+  SkeletonHelper,
+  Vector3,
+  type Camera,
+  type Vector2,
+} from 'three';
 import type { SceneManager } from '$lib/core/scene';
 import type { TransformSystem } from '$lib/transforms/transform-controls';
 import { commitHistory, isHistoryRestoring } from '$lib/stores/history';
@@ -22,25 +36,59 @@ import { HAND_PRESETS, POSE_PRESETS } from './pose-presets';
 
 const HIGHLIGHT = 0x2f6fe0;
 
+function descendantJoints(name: string): string[] {
+  const out: string[] = [];
+  for (const c of getChildren(name)) out.push(c, ...descendantJoints(c));
+  return out;
+}
+const HOVER = 0x1d3a6b;
+const JOINT_GIZMO_SIZE = 0.6;
+
+type PartDrag = {
+  puppetId: string;
+  joint: string;
+  kind: 'ik' | 'hips' | 'hinge' | 'ball';
+  /** Camera-facing plane through the grabbed point; the mouse moves on it. */
+  plane: Plane;
+  grab: Vector3;
+  /** Point on the part that follows the mouse (for swinging a part around its joint). */
+  lever: Vector3;
+  pivot: Vector3;
+  startWorldQuat: Quaternion;
+  parentWorldQuat: Quaternion;
+  hingeAxisWorld: Vector3;
+  hingeIndex: 0 | 2;
+  startEuler: Euler;
+  startTarget: Vector3;
+  endQuat: Quaternion | null;
+  feet: { L: EffectorState | null; R: EffectorState | null } | null;
+  moved: boolean;
+};
+
 /**
  * Joint-level posing for puppets.
  *
  * - The puppet stays the selected scene object; the posed joint is a sub-selection.
- * - Rotate mode (and scale, which makes no sense for a joint) rotates the joint, clamped to its limits.
- * - Move mode on a hand or foot drags it with IK; on the hips it moves the body
- *   (feet stay planted when "pin feet" is on).
+ * - Body parts are posed by pressing and dragging them (see "Direct manipulation").
+ * - The Rotate tool adds small rings on the selected joint for exact angles and twist,
+ *   clamped to the joint's limits.
  * - Undo/redo comes for free: TransformSystem commits history when a drag ends,
  *   and the pose is part of every scene snapshot.
  */
 export class PoseSystem {
   private active: PoseSelection | null = null;
-  private ikTarget = new Object3D();
-  private drag: { endQuat: Quaternion | null; feet: { L: EffectorState | null; R: EffectorState | null } | null } | null = null;
+  /** Rotate-gizmo drag on the hips: feet to keep planted. */
+  private drag: { feet: { L: EffectorState | null; R: EffectorState | null } | null } | null = null;
   private savedSpace: 'world' | 'local' | null = null;
+  private savedGizmoSize = 1;
   private helpers = new Map<string, SkeletonHelper>();
   private skeletonVisible = false;
   private highlighted: Array<{ emissive?: Color }> = [];
   private pinFeet = true;
+  private partDrag: PartDrag | null = null;
+  private hoverMats: Array<{ emissive?: Color }> = [];
+  private hoverKey: string | null = null;
+  private raycaster = new Raycaster();
   private unsubscribers: Array<() => void> = [];
   public onDirty: (() => void) | null = null;
 
@@ -49,9 +97,6 @@ export class PoseSystem {
     private transformSystem: TransformSystem,
     private overlayScene: Scene
   ) {
-    this.ikTarget.name = '_PerspX_ik_target';
-    sceneManager.scene.add(this.ikTarget);
-
     transformSystem.jointAttachHook = (id) => this.attachIfActive(id);
     transformSystem.cancelHook = () => {
       if (!this.active) return false;
@@ -120,6 +165,11 @@ export class PoseSystem {
     if (!this.active) {
       this.savedSpace = this.transformSystem.controls.space as 'world' | 'local';
       this.transformSystem.setSpace('local');
+      this.savedGizmoSize = this.transformSystem.controls.size;
+      // The free-rotate trackball and the outer screen ring fill a big area and would
+      // swallow presses on nearby body parts; the three axis rings are enough for a joint.
+      this.transformSystem.controls.showXYZE = false;
+      this.transformSystem.controls.showE = false;
     }
     this.active = { puppetId, joint };
     this.applyHighlight();
@@ -139,6 +189,9 @@ export class PoseSystem {
       this.transformSystem.setSpace(this.savedSpace);
       this.savedSpace = null;
     }
+    this.transformSystem.controls.showXYZE = true;
+    this.transformSystem.controls.showE = true;
+    this.transformSystem.controls.setSize(this.savedGizmoSize);
     if (reattach) {
       const sel = this.sceneManager.getSelectedIds();
       if (sel.length === 1 && sel[0] === id) this.transformSystem.attachToObject(id);
@@ -177,28 +230,18 @@ export class PoseSystem {
     const controls = this.transformSystem.controls;
     const mode = this.transformSystem.getMode();
 
-    if (mode === 'translate' && IK_CHAINS[joint]) {
-      this.snapIkTarget(bone);
-      controls.setMode('translate');
-      controls.attach(this.ikTarget);
-    } else if (mode === 'translate' && joint === 'pelvis') {
-      controls.setMode('translate');
-      controls.attach(bone);
-    } else {
-      controls.setMode('rotate');
-      controls.attach(bone);
+    // Body parts are posed by dragging them directly. A gizmo only appears with the
+    // Rotate tool (exact angles, twist), kept small so it doesn't cover other parts.
+    if (mode !== 'rotate') {
+      controls.detach();
+      return true;
     }
-    // (TransformControls has no `visible` of its own; its helper object carries it)
-    controls.getHelper().visible = mode !== 'select';
-    controls.enabled = mode !== 'select';
+    controls.setMode('rotate');
+    controls.setSize(JOINT_GIZMO_SIZE);
+    controls.attach(bone);
+    controls.getHelper().visible = true;
+    controls.enabled = true;
     return true;
-  }
-
-  private snapIkTarget(bone: Object3D): void {
-    bone.updateWorldMatrix(true, false);
-    bone.getWorldPosition(this.ikTarget.position);
-    this.ikTarget.quaternion.identity();
-    this.ikTarget.updateMatrixWorld(true);
   }
 
   /** Re-sync the gizmo after the pose was changed from code or the UI. */
@@ -212,43 +255,20 @@ export class PoseSystem {
     if (!this.active) return;
     const puppet = this.getPuppet(this.active.puppetId);
     if (!puppet) return;
-    const joint = this.active.joint;
-    const controls = this.transformSystem.controls;
-
-    if (event.value) {
-      const isFootIK = controls.object === this.ikTarget && joint.startsWith('foot.');
-      this.drag = {
-        // Feet keep their world orientation (stay flat on the ground); hands follow the forearm.
-        endQuat: isFootIK ? captureEffector(puppet, joint)?.quaternion ?? null : null,
-        feet:
-          joint === 'pelvis' && this.pinFeet
-            ? { L: captureEffector(puppet, 'foot.L'), R: captureEffector(puppet, 'foot.R') }
-            : null,
-      };
-    } else {
-      this.drag = null;
-      // If the hand/foot couldn't reach, put the handle back on it
-      if (controls.object === this.ikTarget) {
-        const bone = getJoint(puppet, joint);
-        if (bone) this.snapIkTarget(bone);
-      }
-    }
+    const pinHips = event.value && this.active.joint === 'pelvis' && this.pinFeet;
+    this.drag = event.value
+      ? { feet: pinHips ? { L: captureEffector(puppet, 'foot.L'), R: captureEffector(puppet, 'foot.R') } : null }
+      : null;
   };
 
+  /** Rotate-gizmo drag on a joint: keep it inside its limits (and the feet planted for the hips). */
   private onObjectChange = () => {
     if (!this.active || !this.transformSystem.controls.dragging) return;
     const puppet = this.getPuppet(this.active.puppetId);
-    if (!puppet) return;
-    const joint = this.active.joint;
-    const controls = this.transformSystem.controls;
-
-    if (controls.object === this.ikTarget) {
-      const chain = IK_CHAINS[joint];
-      if (chain) solveTwoBoneIK(puppet, chain, this.ikTarget.position, this.drag?.endQuat ?? null);
-    } else if (controls.object) {
-      if (controls.mode === 'rotate') clampJoint(controls.object, puppet.userData.limitsEnabled !== false);
-      if (joint === 'pelvis') this.solvePinnedFeet(puppet, this.drag?.feet ?? null);
-    }
+    const bone = this.transformSystem.controls.object;
+    if (!puppet || !bone) return;
+    clampJoint(bone, puppet.userData.limitsEnabled !== false);
+    if (this.active.joint === 'pelvis') this.solvePinnedFeet(puppet, this.drag?.feet ?? null);
     puppet.updateMatrixWorld(true);
     this.onDirty?.();
   };
@@ -263,6 +283,196 @@ export class PoseSystem {
       const f = feet[side];
       if (f) solveTwoBoneIK(puppet, IK_CHAINS[`foot.${side}`], f.position, f.quaternion);
     }
+  }
+
+  // ── Direct manipulation: drag a body part ───────────────────────────────────
+  //
+  // Press on a body part to select it; drag to pose it:
+  //  - hand / foot: moves it with IK (the arm or leg follows)
+  //  - hips: moves the body (feet stay planted with "pin feet")
+  //  - elbow, knee, knuckles: bend along their hinge
+  //  - everything else: swings around its joint toward the mouse
+
+  /** Start dragging the body part under the pointer. Returns false if there is none. */
+  beginPartDrag(ndc: Vector2, camera: Camera): boolean {
+    const hit = this.sceneManager.raycastFromScreen(ndc, camera);
+    if (!hit?.jointName) return false;
+    const meta = this.sceneManager.getMeta(hit.id);
+    const puppet = this.getPuppet(hit.id);
+    if (!puppet || !meta || meta.locked) return false;
+
+    const joint = this.dragJointFor(hit.jointName);
+    this.selectJoint(hit.id, joint);
+    const bone = getJoint(puppet, joint);
+    if (!bone?.parent) return false;
+    puppet.updateMatrixWorld(true);
+
+    const normal = camera.getWorldDirection(new Vector3());
+    const grab = hit.point.clone();
+    const pivot = bone.getWorldPosition(new Vector3());
+    const def = RIG_BY_NAME[joint];
+
+    let kind: PartDrag['kind'] = 'ball';
+    if (IK_CHAINS[joint]) kind = 'ik';
+    else if (joint === 'pelvis') kind = 'hips';
+    else if (def.hinge) kind = 'hinge';
+
+    // Grabbing right at the joint ball gives no lever arm: use the part's far end instead
+    const lever = grab.distanceTo(pivot) > 0.04 ? grab.clone() : this.partTip(bone, pivot);
+
+    const hingeIndex = def.hinge === 'z' ? 2 : 0;
+    const parentWorldQuat = bone.parent.getWorldQuaternion(new Quaternion());
+    this.partDrag = {
+      puppetId: hit.id,
+      joint,
+      kind,
+      plane: new Plane().setFromNormalAndCoplanarPoint(normal, grab),
+      grab,
+      lever,
+      pivot,
+      startWorldQuat: bone.getWorldQuaternion(new Quaternion()),
+      parentWorldQuat,
+      hingeAxisWorld: new Vector3(hingeIndex === 0 ? 1 : 0, 0, hingeIndex === 2 ? 1 : 0).applyQuaternion(parentWorldQuat),
+      hingeIndex,
+      startEuler: new Euler().setFromQuaternion(bone.quaternion, 'XYZ'),
+      startTarget: pivot.clone(),
+      endQuat: kind === 'ik' && joint.startsWith('foot.') ? bone.getWorldQuaternion(new Quaternion()) : null,
+      feet:
+        kind === 'hips' && this.pinFeet
+          ? { L: captureEffector(puppet, 'foot.L'), R: captureEffector(puppet, 'foot.R') }
+          : null,
+      moved: false,
+    };
+    this.clearHover();
+    return true;
+  }
+
+  movePartDrag(ndc: Vector2, camera: Camera): void {
+    const d = this.partDrag;
+    if (!d) return;
+    const puppet = this.getPuppet(d.puppetId);
+    const bone = puppet ? getJoint(puppet, d.joint) : undefined;
+    if (!puppet || !bone?.parent) return;
+
+    this.raycaster.setFromCamera(ndc, camera);
+    const hitPoint = this.raycaster.ray.intersectPlane(d.plane, new Vector3());
+    if (!hitPoint) return;
+    const delta = hitPoint.sub(d.grab);
+    d.moved = true;
+    const limits = puppet.userData.limitsEnabled !== false;
+
+    if (d.kind === 'ik') {
+      const target = d.startTarget.clone().add(delta);
+      solveTwoBoneIK(puppet, IK_CHAINS[d.joint], target, d.endQuat);
+    } else if (d.kind === 'hips') {
+      const world = d.startTarget.clone().add(delta);
+      bone.position.copy(bone.parent.worldToLocal(world));
+      puppet.updateMatrixWorld(true);
+      this.solvePinnedFeet(puppet, d.feet);
+    } else {
+      const from = d.lever.clone().sub(d.pivot);
+      const to = d.lever.clone().add(delta).sub(d.pivot);
+      if (d.kind === 'hinge') {
+        const axis = d.hingeAxisWorld;
+        from.addScaledVector(axis, -from.dot(axis));
+        to.addScaledVector(axis, -to.dot(axis));
+        if (from.lengthSq() > 1e-8 && to.lengthSq() > 1e-8) {
+          const angle = Math.atan2(axis.dot(new Vector3().crossVectors(from, to)), from.dot(to));
+          const e = d.startEuler.clone();
+          if (d.hingeIndex === 0) e.x += angle;
+          else e.z += angle;
+          bone.quaternion.setFromEuler(e);
+        }
+      } else if (from.lengthSq() > 1e-8 && to.lengthSq() > 1e-8) {
+        const swing = new Quaternion().setFromUnitVectors(from.normalize(), to.normalize());
+        const world = swing.multiply(d.startWorldQuat);
+        bone.quaternion.copy(d.parentWorldQuat.clone().invert().multiply(world));
+      }
+      clampJoint(bone, limits);
+    }
+
+    puppet.updateMatrixWorld(true);
+    this.onDirty?.();
+  }
+
+  endPartDrag(): void {
+    const d = this.partDrag;
+    this.partDrag = null;
+    if (!d) return;
+    this.refreshAttachment();
+    if (d.moved) commitHistory(this.sceneManager);
+    this.onDirty?.();
+  }
+
+  isPartDragging(): boolean {
+    return this.partDrag !== null;
+  }
+
+  /** Tint the body part under the pointer. Returns true if the pointer is over one. */
+  hoverPart(ndc: Vector2 | null, camera: Camera): boolean {
+    const hit = ndc ? this.sceneManager.raycastFromScreen(ndc, camera) : null;
+    const meta = hit ? this.sceneManager.getMeta(hit.id) : undefined;
+    if (!hit?.jointName || !meta || meta.locked) {
+      this.clearHover();
+      return false;
+    }
+    const joint = this.dragJointFor(hit.jointName);
+    const key = `${hit.id}:${joint}`;
+    if (key === this.hoverKey) return true;
+    this.clearHover();
+    this.hoverKey = key;
+    const puppet = this.getPuppet(hit.id);
+    if (puppet) {
+      // Tint everything that will move with this part (just the hips box for the hips,
+      // since the legs stay planted)
+      const joints = joint === 'pelvis' ? [joint] : [joint, ...descendantJoints(joint)];
+      for (const part of joints.flatMap((j) => getPartsOfJoint(puppet, j))) {
+        for (const child of part.children) {
+          const mat = (child as any).material;
+          if (child.userData.isBaseMesh && mat?.emissive && !this.highlighted.includes(mat)) {
+            mat.emissive.setHex(HOVER);
+            this.hoverMats.push(mat);
+          }
+        }
+      }
+    }
+    this.onDirty?.();
+    return true;
+  }
+
+  private clearHover(): void {
+    if (!this.hoverKey) return;
+    for (const mat of this.hoverMats) {
+      mat.emissive?.setHex(this.highlighted.includes(mat) ? HIGHLIGHT : 0x000000);
+    }
+    this.hoverMats = [];
+    this.hoverKey = null;
+    this.onDirty?.();
+  }
+
+  /**
+   * Which joint a press on `joint` should drive. With the Rotate tool every part is
+   * itself (for precise ring rotation); otherwise grabbing a finger or thumb moves the
+   * whole hand, and grabbing the head bends the neck (the head alone has little range).
+   */
+  private dragJointFor(joint: string): string {
+    if (this.transformSystem.getMode() === 'rotate') return joint;
+    const side = RIG_BY_NAME[joint]?.side;
+    if ((joint.startsWith('fingers.') || joint.startsWith('thumb.')) && side) return `hand.${side}`;
+    if (joint === 'head') return 'neck';
+    return joint;
+  }
+
+  /** World point at the far end of a part (its child joint, or the middle of its shape). */
+  private partTip(bone: Object3D, pivot: Vector3): Vector3 {
+    const childBone = bone.children.find((c) => c.userData.jointName && RIG_BY_NAME[c.userData.jointName]?.part);
+    if (childBone) return childBone.getWorldPosition(new Vector3());
+    const part = bone.children.find((c) => c.userData.isPuppetPart && !c.userData.isJointBall);
+    if (part) {
+      const c = new Box3().setFromObject(part).getCenter(new Vector3());
+      if (c.distanceTo(pivot) > 1e-4) return c;
+    }
+    return pivot.clone().add(new Vector3(0, -0.1, 0));
   }
 
   // ── Actions for the pose panel ────────────────────────────────────────────
@@ -358,6 +568,7 @@ export class PoseSystem {
   // ── Highlight ─────────────────────────────────────────────────────────────
 
   private applyHighlight(): void {
+    this.clearHover();
     this.clearHighlight();
     if (!this.active) return;
     const puppet = this.getPuppet(this.active.puppetId);
@@ -488,6 +699,5 @@ export class PoseSystem {
     for (const id of [...this.helpers.keys()]) this.removeHelper(id);
     this.transformSystem.jointAttachHook = null;
     this.transformSystem.cancelHook = null;
-    this.sceneManager.scene.remove(this.ikTarget);
   }
 }
